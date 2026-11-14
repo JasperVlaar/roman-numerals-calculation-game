@@ -67,7 +67,11 @@ const BALANCE = (() => {
     // 1) Gevaar: wie zet aan op mij? Pas na de reactietijd gezien; per aanval één keuze.
     for (const f of live) {
       if (ATK.includes(f.state) && f.tg === P) mem.seen.set(f, (mem.seen.get(f) || 0) + dt);
-      else { mem.seen.delete(f); mem.plan.delete(f); }
+      else {
+        const was = mem.plan.get(f);   // aanval voorbij: was het ontwijken gelukt?
+        if (was === 'dodge' && mem.log && !(mem.lastHit && mem.lastHit.f === f && mem.time - mem.lastHit.t < .5)) mem.log(`dodged ${f.d.name}`, 'ok');
+        mem.seen.delete(f); mem.plan.delete(f);
+      }
     }
     let block = false, dodge = null;
     for (const f of live) {
@@ -143,6 +147,7 @@ const BALANCE = (() => {
     // netten: een verzwakt dier binnen bereik
     if (S.netsLeft > 0 && t && t.d.animal && t.hp <= t.d.hp * HUNT.capture && Math.hypot(t.x - P.x, t.y - P.y) < HUNT.range * .8) { steer.hx = t.x; steer.hy = t.y; throwPlayerNet(); }
     if (Math.random() < dt / 3) mem.side = Math.random() < .5 ? -1 : 1;
+    mem.why = why; mem.target = t; mem.goal = goal; mem.blocking = block || keys.has('k');   // voor BALANCE.watch
   }
 
   // Eén gevecht spelen.
@@ -194,5 +199,120 @@ const BALANCE = (() => {
     if (!quiet) console.table(rows);
     return rows;
   }
-  return { run, play, series, loadout, SKILL };
+  // ---------- Meekijken: BALANCE.watch('IV') of 'Watch bot' in het testmenu (spqr) ----------
+  // De bot speelt in het echte spel, op echte snelheid (of versneld), met je echte leven. Boven hem staat wat hij doet,
+  // een lijn naar zijn doelwit, en bij elke tegenstander die aanzet zijn keuze (D = ontwijken, B = blokken, P = pareren, - = niets).
+  // Links een paneel met zijn instellingen (schuifjes, meteen van kracht), wat er gebeurt, en 'Copy settings'.
+  let W8 = null;
+  const PLAN = { dodge: ['D', '#7ec8f0'], block: ['B', '#f0c56a'], parry: ['P', '#dfe6ee'], none: ['–', '#d4463b'] };
+  const SLIDERS = [['react', 'Reaction (s)', 0, .6, .01], ['dodge', 'Dodge chance', 0, 1, .05], ['block', 'Block chance (shield)', 0, 1, .05],
+                   ['parry', 'Parry chance (no shield)', 0, 1, .05], ['breadAt', 'Go for bread below', 0, 1, .05], ['aimErr', 'Aim error (rad)', 0, .5, .01], ['bash', 'Shield bash at crowd of', 1, 8, 1]];
+  function panel() {
+    let el = document.getElementById('botPanel'); if (el) return el;
+    el = document.createElement('div'); el.id = 'botPanel';
+    el.style.cssText = 'position:fixed;left:10px;top:70px;z-index:60;width:270px;max-height:calc(100vh - 240px);overflow:auto;padding:10px 12px;border-radius:8px;background:rgba(20,12,6,.88);color:#f3e6c8;font:12px/1.35 system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.5)';
+    const opts = series().map(e => `<option value="${e.label}">${e.label}${e.def.kind === 'boss' ? ' (boss)' : ''}${fightTag(e.def) ? ' · ' + fightTag(e.def) : ''}</option>`).join('');
+    el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><b style="font-size:13px">Player bot</b><button id="botClose" style="background:none;border:0;color:#f3e6c8;font-size:16px;cursor:pointer">×</button></div>
+      <select id="botFight" style="width:100%;margin-bottom:4px">${opts}</select>
+      <div style="display:flex;gap:6px;margin-bottom:6px"><button id="botGo" style="flex:1">Play</button><button id="botStop" style="flex:1">Stop (take over)</button></div>
+      <div style="display:flex;gap:4px;align-items:center;margin-bottom:6px">Speed ${[.25, .5, 1, 2, 4].map(s => `<button data-speed="${s}" style="padding:1px 5px">${s}×</button>`).join('')}</div>
+      <label style="display:block;margin-bottom:6px"><input type="checkbox" id="botGod"> Immortal (keeps playing at 1 hp)</label>
+      <div id="botSliders"></div>
+      <button id="botCopy" style="margin:4px 0 8px">Copy settings</button>
+      <div id="botState" style="border-top:1px solid rgba(243,230,200,.25);padding-top:6px"></div>
+      <div id="botLog" style="margin-top:6px;font-family:ui-monospace,monospace;font-size:11px"></div>`;
+    document.body.appendChild(el);
+    el.querySelector('#botSliders').innerHTML = SLIDERS.map(([k, n, a, b, s]) => `<label style="display:grid;grid-template-columns:1fr 42px;gap:2px 6px;margin-bottom:3px">${n}<span id="botV_${k}" style="text-align:right">${SKILL[k]}</span><input type="range" id="botS_${k}" min="${a}" max="${b}" step="${s}" value="${SKILL[k]}" style="grid-column:1/-1"></label>`).join('');
+    for (const [k] of SLIDERS) el.querySelector('#botS_' + k).oninput = ev => { SKILL[k] = +ev.target.value; el.querySelector('#botV_' + k).textContent = SKILL[k]; };
+    el.querySelector('#botGo').onclick = () => watch(el.querySelector('#botFight').value);
+    el.querySelector('#botStop').onclick = () => stop();
+    el.querySelector('#botClose').onclick = () => { stop(); el.remove(); };
+    el.querySelectorAll('[data-speed]').forEach(b => b.onclick = () => { if (W8) W8.speed = +b.dataset.speed; markSpeed(); });
+    el.querySelector('#botCopy').onclick = () => { const txt = JSON.stringify(SKILL); try { navigator.clipboard.writeText(txt); } catch (e) {} log('settings: ' + txt, 'info'); };
+    return el;
+  }
+  function markSpeed() { const el = document.getElementById('botPanel'); if (el) el.querySelectorAll('[data-speed]').forEach(b => b.style.outline = W8 && +b.dataset.speed === W8.speed ? '2px solid #f0c56a' : ''); }
+  function log(text, kind) {
+    if (!W8) return;
+    const col = { ok: '#7ee36a', bad: '#ff8a7a', info: '#f0c56a' }[kind] || '#f3e6c8';
+    W8.lines.unshift(`<div style="color:${col}">${W8.mem.time.toFixed(1)}s ${text}</div>`); W8.lines.length = Math.min(W8.lines.length, 14);
+    const el = document.getElementById('botLog'); if (el) el.innerHTML = W8.lines.join('');
+  }
+  function watch(entry) {
+    stop();
+    const list = series();
+    let i = typeof entry === 'string' ? list.findIndex(e => e.label === entry) : list.findIndex(e => e.stage === entry.stage && e.idx === entry.idx);
+    if (i < 0) i = 0;
+    const e = list[i], lo = loadout(list, i), el = panel();
+    el.querySelector('#botFight').value = e.label;
+    for (const id of ['title', 'settings', 'credits', 'start', 'result', 'stats', 'town', 'shop', 'pick', 'judge', 'dev']) { const x = document.getElementById(id); if (x) x.hidden = true; }
+    S.test = null; S.finished = false; S.stage = e.stage; S.god = el.querySelector('#botGod').checked;
+    S.inStage = e.idx === 't' ? STAGES[e.stage].fights.length : e.idx; S.mode = e.idx === 't' ? 'tournament' : 'fight';
+    Object.assign(S.stats, lo.stats); S.melee = lo.melee; S.ranged = null; S.active = 'melee'; S.gear = { ...lo.gear }; syncWeapon();
+    S.xp = lo.xp; S.points = 0; S.over = null;
+    S.emptyArena = false; document.body.classList.remove('arena-pick'); SFX.init(); keys.clear();
+    startFight(); S.paused = false; if (typeof hideHint === 'function') hideHint();   // geen uitleg-tips: die zijn voor jou
+    const mem = { seen: new Map(), plan: new Map(), parried: new Set(), arrows: new Map(), side: 1, time: 0, strafe: null, eff: me.maxHp, max: me.maxHp, plans: {}, hits: 0 };
+    W8 = { e, lo, mem, speed: (W8 && W8.speed) || 1, lines: [], hp0: P.hp };
+    mem.log = log;
+    // wie raakt mij, en wat was het plan?
+    const orig = window.hitPlayer; W8.orig = orig;
+    window.hitPlayer = function (f) {
+      const h = P.hp, src = realFoe(f) || f, plan = src && mem.plan.get(src);
+      orig(f);
+      const name = f.arrow ? 'arrow' : (src && src.d ? src.d.name : '?');
+      if (P.hp < h) { mem.lastHit = { f: src, t: mem.time }; log(`hit −${h - P.hp} by ${name}${plan ? ' (planned ' + plan + ')' : ' (not seen in time)'}`, 'bad'); }
+      else if (P.parried > .3) log(`parried ${name}`, 'ok');
+      else if (P.block > .25) log(`blocked ${name}`, 'ok');
+    };
+    window.BOT_TICK = dt => {
+      if (S.over || !W8) { if (W8 && S.over && !W8.done) { W8.done = true; log(`fight over: ${S.over}`, 'info'); state(); } return; }
+      const total = dt * W8.speed, n = Math.max(1, Math.ceil(total / (1 / 60) - 1e-6)), sub = total / n;
+      for (let k = 0; k < n && !S.over && !S.paused; k++) {
+        if (!(S.intro > 0)) step(mem, sub, SKILL);
+        const hp0 = P.hp; update(sub);
+        if (P.hp > hp0 && !(S.intro > 0)) log(`ate bread +${P.hp - hp0}`, 'ok');
+      }
+      if (!$('hint').hidden) hideHint();   // uitleg-tips zijn voor jou, niet voor de bot
+      if (performance.now() - (W8.stAt || 0) > 150) { W8.stAt = performance.now(); state(); }
+    };
+    window.BOT_DRAW = drawBot;
+    markSpeed(); log(`${e.label}: level ${lo.lvl}, ${WEAPONS[lo.melee].name}${lo.gear.shield ? ', ' + GEAR[lo.gear.shield].name : ''}, ${me.maxHp} hp`, 'info');
+  }
+  function state() {
+    const el = document.getElementById('botState'); if (!el || !W8) return;
+    const m = W8.mem, t = m.target;
+    const threats = [...m.plan].map(([f, p]) => `${f.d.name}: <b style="color:${PLAN[p][1]}">${p}</b>`).join(', ') || '–';
+    el.innerHTML = `Doing: <b>${m.blocking ? 'block' : m.why || 'wait'}</b><br>Target: ${t ? t.d.name + ' (' + Math.round(t.hp) + ' hp)' : '–'}<br>Reacting to: ${threats}<br>`
+      + `HP ${P.hp} / ${me.maxHp} · plans: ${Object.entries(m.plans).map(([k, v]) => k + ' ' + v).join(', ') || '–'}`;
+  }
+  function stop() {
+    window.BOT_TICK = null; window.BOT_DRAW = null;
+    if (W8 && W8.orig) window.hitPlayer = W8.orig;
+    if (W8) { keys.clear(); steer.active = false; steer.down = false; }
+    W8 = null;
+  }
+  // In de wereld tekenen (met de camera mee): lijn naar het doelwit, waar hij heen loopt, wat hij doet, keuzes per aanvaller.
+  function drawBot(ctx) {
+    if (!W8) return; const m = W8.mem;
+    ctx.save(); ctx.lineWidth = 1.2;
+    if (m.target && targetable(m.target)) { ctx.strokeStyle = 'rgba(240,197,106,.7)'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(P.x, P.y); ctx.lineTo(m.target.x, m.target.y); ctx.stroke(); ctx.setLineDash([]); }
+    if (m.goal && steer.active) { ctx.strokeStyle = 'rgba(126,200,240,.8)'; ctx.beginPath(); ctx.arc(steer.x, steer.y, 4, 0, Math.PI * 2); ctx.stroke(); ctx.beginPath(); ctx.moveTo(P.x, P.y); ctx.lineTo(steer.x, steer.y); ctx.stroke(); }
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '700 8px system-ui,sans-serif';
+    const label = (m.blocking ? 'BLOCK' : m.why || '').toUpperCase();
+    if (label) { ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(20,12,6,.9)'; ctx.strokeText(label, P.x, P.y - 22); ctx.fillStyle = '#fff3d6'; ctx.fillText(label, P.x, P.y - 22); }
+    for (const [f, p] of m.plan) {
+      if (!targetable(f)) continue;
+      const [ch, col] = PLAN[p] || ['?', '#fff']; const y = f.y - f.d.radius - 18;
+      ctx.fillStyle = 'rgba(20,12,6,.85)'; ctx.beginPath(); ctx.arc(f.x, y, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = col; ctx.fillText(ch, f.x, y + .5);
+    }
+    for (const [f, s] of m.seen) {   // reactietijd: een balkje dat vol loopt tot hij het ziet
+      if (!targetable(f) || m.plan.has(f)) continue;
+      const k = Math.min(1, s / Math.max(.01, SKILL.react)), y = f.y - f.d.radius - 18;
+      ctx.fillStyle = 'rgba(20,12,6,.8)'; ctx.fillRect(f.x - 8, y - 2, 16, 4); ctx.fillStyle = '#f3e6c8'; ctx.fillRect(f.x - 8, y - 2, 16 * k, 4);
+    }
+    ctx.restore();
+  }
+  return { run, play, series, loadout, SKILL, watch, stop };
 })();

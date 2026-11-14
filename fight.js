@@ -2092,6 +2092,7 @@ function draw(now) {
   drawOffscreen(view.cw, view.ch, scale);
   for (const f of S.foes) if (f.state !== 'dead' && f.state !== 'yield' && (f.hp < f.d.hp || f.d.ai === 'bestiarius')) drawBar(f.x, f.y - f.d.radius - 10, f.hp / f.d.hp);
 
+  if (window.BOT_DRAW) BOT_DRAW(ctx);   // speler-bot: wat hij denkt (balance.js)
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const f of S.floats) {
     const fs = f.size || 11;   // schadecijfers: 11 (was 16)
@@ -3122,7 +3123,8 @@ let last = performance.now();
 function loop(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   requestAnimationFrame(loop);
-  try { if (typeof PAD !== 'undefined') PAD.poll(); if (!S.paused) update(dt); draw(now); placeHint(); } catch (err) { console.error(err); }   // PAD: controller (pad.js)
+  // BOT_TICK: de speler-bot speelt mee (balance.js, BALANCE.watch): hij stuurt en roept zelf update aan, ook versneld.
+  try { if (typeof PAD !== 'undefined') PAD.poll(); if (!S.paused) { if (window.BOT_TICK) BOT_TICK(dt); else update(dt); } draw(now); placeHint(); } catch (err) { console.error(err); }   // PAD: controller (pad.js)
 }
 
 /* ---------- Interface ---------- */

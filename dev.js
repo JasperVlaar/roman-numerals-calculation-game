@@ -60,6 +60,7 @@
         <button class="btn" id="devRandom">Random</button>
         <button class="btn" id="devTown">To the town</button>
         <button class="primary" id="devGo">Fight</button>
+        <button class="btn" id="devBot" title="Watch the player bot play this fight (balance.js)">Watch bot</button>
       </div>
       </section>
       <section class="dev-col">
@@ -86,6 +87,10 @@
     document.body.appendChild(box);
     $('devRandom').onclick = randomize;
     $('devGo').onclick = () => apply(true);
+    $('devBot').onclick = () => {   // de speler-bot dit gevecht laten spelen, met zijn eigen logische uitrusting
+      const [type, si, fi] = $('devFight').value.split(':').map((v, i) => i ? +v : v);
+      $('dev').hidden = true; BALANCE.watch({ stage: si, idx: type === 't' ? 't' : fi });
+    };
     $('devTest').onclick = () => {
       const list = [0, 1, 2].map(i => [$('devFoe' + i).value, Math.max(1, Math.round(+$('devFoeN' + i).value || 1))]).filter(([t]) => t);
       const ally = $('devAlly').value, hatch = $('devHatch').value, nets = Math.round(+$('devNets').value || 0);
