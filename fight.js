@@ -13,7 +13,8 @@ const C = {}; ['night','porphyry','bronze','sand','sand-2','ink','muted','blood'
 
 /* ---------- Instellingen: hier balanceer je het spel ---------- */
 // Lage getallen, zoals een slaaf begint: 8 leven, 2 schade met je vuisten.
-const PLAYER = { hp: 8, speed: 85, radius: 10, accel: 12, invuln: .6, weapon: 'fists' };
+// Balans 14-11 (speler-bot, balance.js): leven 8 → 10.
+const PLAYER = { hp: 10, speed: 85, radius: 10, accel: 12, invuln: .6, weapon: 'fists' };
 // Stats: wat één punt doet. Raken en blokken zijn kansen; tegenstanders gebruiken dezelfde formules.
 const STATS = {
   strength: { name: 'Strength', nl: 'Strength', desc: '+0.25 damage per hit' },
@@ -69,9 +70,9 @@ const ARMS = { switchTime: 1, speedMul: 1 };
 const CHARIOT = { speed: 105, cruise: 55, accel: 2.4, turn: 4.2, turnSlow: .45, ram: 5, ramSpeed: 80, ramPush: 260, ramCd: .7, reach: 26 };
 // windup = hoe lang een tegenstander aanzet voor hij uithaalt; recover = even stilstaan erna.
 const FOES = {
-  slave: { name: 'slave', plural: 'slaves', hp: 14, dmg: 2, armor: 0, attack: 0, defense: 0, speed: 68, radius: 10, reach: 10, windup: .36, recover: .45, cooldown: 1.6, lunge: 9,
+  slave: { name: 'slave', plural: 'slaves', hp: 10, dmg: 2, armor: 0, attack: 0, defense: 0, speed: 68, radius: 10, reach: 10, windup: .36, recover: .45, cooldown: 1.6, lunge: 9,
            tunic: '#9c8a6c', hair: 'hair-2', skin: 'skin-2' },
-  // Voetvolk (noxii): veroordeelden die in groepen de arena in moesten. Zwak per stuk (leven 3 × ATTACK.foeHp = 6, schade 1,
+  // Voetvolk (noxii): veroordeelden die in groepen de arena in moesten. Zwak per stuk (leven 3 × foeHpMul(), schade 1,
   // altijd minstens 1 ook met harnas), een duidelijke aanloop, maar met velen. speedVar = loopsnelheid per stuk tussen
   // speed × [a, b], zodat een groep uiteenvalt in golfjes. swarm = telt mee voor 'drukte remt' (CROWDED).
   noxius: { name: 'noxius', plural: 'noxii', hp: 3, dmg: 1, armor: 0, attack: 0, defense: 0, speed: 72, speedVar: [.82, 1.18], radius: 9, reach: 9, windup: .55, recover: .5, cooldown: 1.7, lunge: 8, swarm: true,
@@ -80,7 +81,7 @@ const FOES = {
                 tunic: '#6e604c', hair: 'hair-1', skin: 'skin-2' },
   // Tiro: een nieuweling uit de gladiatorenschool, met slechte uitrusting (een leren kap, armor 1).
   // Vecht met een rudis, het houten oefenzwaard. Sneller en harder dan een slaaf, zet korter aan.
-  tiro: { name: 'tiro', plural: 'tirones', hp: 16, dmg: 3, armor: 1, attack: 0, defense: 0, speed: 74, radius: 11, reach: 13, windup: .32, recover: .4, cooldown: 1.4, lunge: 10, weapon: 'rudis',
+  tiro: { name: 'tiro', plural: 'tirones', hp: 12, dmg: 2, armor: 1, attack: 0, defense: 0, speed: 74, radius: 11, reach: 13, windup: .32, recover: .4, cooldown: 1.4, lunge: 10, weapon: 'rudis',
            tunic: '#8a6a48', belt: '#3b2a1e', hair: 'bronze', skin: 'skin-3', cap: true },
   // Tiro met stok: langer bereik en zijn klap duwt je ver weg (knock).
   tiroStick: { name: 'tiro with staff', plural: 'tirones with staffs', hp: 22, dmg: 3, armor: 1, attack: 0, defense: 0, speed: 72, radius: 11, reach: 16, windup: .4, recover: .45, cooldown: 1.7, lunge: 10, knock: 140, weapon: 'stick',
@@ -91,7 +92,7 @@ const FOES = {
   // Na shield.cracks barsten breekt het scutum: hij wankelt shield.stagger seconden en vecht daarna zonder schild.
   // Aanval: aanzetten (windup) → schildstoot (duwt je bash.push weg, geen schade) → na bash.gap de steek met de gladius
   // → recover: dan staat hij open (witte rand) en raak je hem altijd.
-  murmillo: { name: 'murmillo', plural: 'murmillones', hp: 16, dmg: 4, armor: 0, attack: 0, defense: 0, speed: 50, radius: 12, reach: 15, windup: .5, recover: 1.2, cooldown: 1.5, lunge: 12, knock: 60, weapon: 'sword', ai: 'murmillo',
+  murmillo: { name: 'murmillo', plural: 'murmillones', hp: 16, dmg: 3, armor: 0, attack: 0, defense: 0, speed: 50, radius: 12, reach: 15, windup: .5, recover: 1.2, cooldown: 1.5, lunge: 12, knock: 60, weapon: 'sword', ai: 'murmillo',
            shield: { arc: 1.35, cracks: 4, heavy: 7, stagger: 2 }, bash: { push: 150, gap: .22 },
            tunic: '#7a5230', belt: '#d49a48', hair: 'bronze', skin: 'skin-3', helmet: 'murmillo' },
   // Thraciër (thraex): snel, met een klein vierkant schildje (parmula) en een gebogen zwaard (sica). Cirkelt om je heen
@@ -129,9 +130,9 @@ const FOES = {
   // Sta je echt vlakbij (dagger.near, ruimte tussen jullie), dan stopt hij met schieten en pakt hij zijn dolk (swap s);
   // ben je weer verder dan dagger.far, dan pakt hij zijn boog weer. Met de dolk steekt hij als een slaaf, maar zwakker.
   // Wordt hij leave s niet geraakt (je let niet op hem), dan rent hij weg (hoogstens run s) en zoekt hij een plek om te schieten.
-  archer: { name: 'archer', plural: 'archers', hp: 10, dmg: 2, armor: 0, attack: 0, defense: 0, speed: 60, radius: 10, reach: 0, windup: .7, recover: .35, cooldown: 2.6, lunge: 0,
+  archer: { name: 'archer', plural: 'archers', hp: 10, dmg: 1, armor: 0, attack: 0, defense: 0, speed: 60, radius: 10, reach: 0, windup: .7, recover: .35, cooldown: 2.6, lunge: 0,
            ranged: { min: 90, max: 180, flee: 60, arrow: 240, life: 1.4 },
-           dagger: { near: 40, far: 80, swap: .35, dmg: 1, reach: 11, lunge: 8, windup: .4, recover: .5, cooldown: 1.3, leave: 2.5, run: 3 },
+           dagger: { near: 40, far: 80, swap: .35, dmg: 1, reach: 11, lunge: 8, windup: .5, recover: .6, cooldown: 2, leave: 2.5, run: 3 },   // zwak met de dolk: wie hem te pakken krijgt, wint
            tunic: '#5f6d45', belt: '#3b2a1e', hair: 'hair-1', skin: 'skin' },
   // Dimachaerus: twee zwaarden, geen schild, een helm en scheenplaten. Glass cannon: weinig leven, maar een combo van
   // 'combo' klappen kort na elkaar (elke 'gap' s). Raak je hem terwijl hij aanzet of zijn combo slaat, dan wankelt hij even (flinch s) en is de combo weg.
@@ -213,7 +214,7 @@ const STAGES = [
       { kind: 'normal', foes: [['slave', 1]], reward: 5 },
       // Twee slaven, maar één is oud en traag (70%): je kunt hem ontlopen en eerst de ander aanpakken.
       { kind: 'normal', foes: [['slave', 1], ['slave', 1, { speed: .7 }]], reward: 8 },
-      { kind: 'normal', foes: [['slave', 2], ['archer', 1]], reward: 12 },
+      { kind: 'normal', foes: [['slave', 1], ['archer', 1]], hatches: [{ after: 8, foes: [['slave', 1]] }], reward: 12 },   // tweede slaaf pas na 8 s
       { kind: 'normal', type: 'team', allies: [['tiro', 1], ['slave', 2]], foes: [['tiro', 2], ['archer', 1], ['slave', 2]], reward: 18 },
       { kind: 'boss', foes: [['murmillo', 1], ['slave', 2]], reward: 25 } ],
     tourney: { kind: 'tournament', rounds: [[['slave', 3]], { type: 'ffa', foes: [['slave', 3], ['archer', 2]] }, [['champion:murmillo', 1]]], reward: 60 } },
@@ -222,7 +223,7 @@ const STAGES = [
   // Blok 2: de Thraciër en de hoplomachus komen erbij. Eerste voetvolk en de eerste roedel hyena's (6). Brood van het publiek.
   { fights: [
       { kind: 'normal', foes: [['thraex', 1], ['noxius', 3]], waves: { every: 9, foes: [['noxius', 2]], max: 2 }, reward: 20 },
-      { kind: 'normal', foes: [['hoplomachus', 1]], reward: 22 },   // duel
+      { kind: 'normal', foes: [['champion:hoplomachus', 1]], reward: 22 },   // duel (kampioen: een gewone was te makkelijk)
       { kind: 'normal', type: 'hunt', foes: [['hyena', 6]], hatches: [{ after: 10, foes: [['tiger', 1]] }], reward: 25 },
       { kind: 'normal', foes: [['slave', 10]], extra: { at: .5, foes: [['hyena', 6]] }, reward: 30 },   // de tien slaven, nu met een roedel
       { kind: 'boss', foes: [['hoplomachus', 1], ['thraex', 1]], extra: { at: .5, foes: [['murmillo', 1], ['noxius', 3]] }, reward: 40 } ],
@@ -233,7 +234,7 @@ const STAGES = [
   // Blok 3: na toernooi II gaan de stallen open. De retiarius en de secutor komen erbij. Voetvolk 4–9, roedels van 6–8.
   { fights: [
       { kind: 'normal', foes: [['retiarius', 1], ['noxius', 4], ['noxiusClub', 1]], waves: { every: 9, foes: [['noxius', 3]], max: 2 }, reward: 35 },
-      { kind: 'normal', foes: [['dimachaerus', 1]], reward: 40 },   // duel
+      { kind: 'normal', foes: [['champion:thraex', 1]], reward: 40 },   // duel (kampioen-Thraciër: de dimachaerus was in 7 s weg)
       // Overleven: alleen met snelle tegenstanders die je moet ontwijken (sprints, sprongen, roedels), niet met trage die je ontloopt.
       { kind: 'normal', foes: [['secutor', 1], ['hyena', 6]], goal: { kind: 'survive', time: 40 }, waves: { every: 14, foes: [['hyena', 4]], max: 2 },
         hatches: [{ after: 10, foes: [['tiger', 1]] }, { after: 22, foes: [['lion', 1]] }], reward: 45 },
@@ -258,20 +259,20 @@ const STAGES = [
   { fights: [
       { kind: 'normal', foes: [['bear', 1], ['noxius', 6], ['noxiusClub', 2]], goal: { kind: 'timed', time: 90 }, waves: { every: 10, foes: [['noxius', 4]], max: 2 }, reward: 150 },
       { kind: 'normal', foes: [['champion:thraex', 1]], reward: 160 },   // duel
-      { kind: 'normal', foes: [['elephant', 1], ['noxius', 12]], goal: { kind: 'trample', count: 6 }, waves: { every: 9, foes: [['noxius', 4]], max: 3 }, reward: 170 },
+      { kind: 'normal', foes: [['elephant', 1], ['noxius', 12]], goal: { kind: 'trample', count: 10 }, waves: { every: 9, foes: [['noxius', 4]], max: 3 }, reward: 170 },
       { kind: 'normal', foes: [['eques', 1], ['sagittarius', 1], ['champion:murmillo', 1], ['noxius', 10], ['noxiusClub', 4]], goal: { kind: 'champion' },
         hatches: [{ after: 12, foes: [['hyena', 10]] }, { after: 12, foes: [['hyena', 10]] }], reward: 185 },
       { kind: 'boss', foes: [['elephant', 1], ['dimachaerus', 1], ['noxius', 8]], extra: { at: .5, foes: [['champion:murmillo', 1], ['noxius', 6]] }, reward: 220 } ],
     tourney: { kind: 'tournament', rounds: [
-      { foes: [['champion:thraex', 1], ['champion:hoplomachus', 1], ['noxius', 12], ['noxiusClub', 3]], waves: { every: 10, foes: [['noxius', 5]], max: 2 } },
+      { foes: [['champion:thraex', 1], ['noxius', 12], ['noxiusClub', 3]], waves: { every: 10, foes: [['noxius', 5]], max: 2 } },   // twee kampioenen + voetvolk was niet te doen
       { foes: [['essedarius2', 1], ['sagittarius', 2], ['noxius', 10]] },
-      { foes: [['elephant', 1], ['champion:secutor', 1]], extra: { after: 10, foes: [['lion', 1], ['bear', 1]] } }], reward: 500 } }
+      { foes: [['elephant', 1], ['champion:secutor', 1]], extra: { after: 10, foes: [['lion', 1]] } }], reward: 500 } }   // was leeuw + beer: te veel na twee rondes
 ];
 const KINDS = { normal: 'Fight', boss: 'Mini-boss', tournament: 'Tournament' };
 // Tussen de rondes krijg je heal × je maximale leven terug. Ga je neer, dan beslist Caesar.
 // Kans op duim omhoog = mercyBase + mercyFavor × (schade die je uitdeelde / alle leven van alle tegenstanders), hoogstens mercyMax.
 // Duim omhoog: je leeft, maar het toernooi en de beloning zijn weg (geen boete); je mag het opnieuw proberen. Duim omlaag: dood, alles opnieuw vanaf gevecht I.
-const TOURNAMENT = { heal: 0, mercyBase: .15, mercyFavor: .8, mercyMax: .95 };
+const TOURNAMENT = { heal: .5, mercyBase: .15, mercyFavor: .8, mercyMax: .95 };
 // Waar je bent: S.stage (welk blok), S.inStage (zoveel gevechten van dat blok gewonnen), S.finished (alle toernooien gewonnen).
 const stageOf = () => STAGES[Math.min(S.stage, STAGES.length - 1)];
 const fightIdx = () => S.finished ? stageOf().fights.length - 1 : Math.min(S.inStage, stageOf().fights.length - 1);
@@ -349,7 +350,13 @@ const NET = { flight: .6, radius: 20, hold: 1.5, mash: .12, pick: 12, block: 18 
 // Zelf slaan (linkermuisknop of J): je slaat in de richting van je muis. Zonder muis draai je vanzelf naar wie binnen bereik staat.
 // buffer = druk je tot zoveel seconden te vroeg, dan slaat hij zodra het kan. foeHp = tegenstanders hebben zoveel keer het leven uit FOES
 // (je slaat veel vaker dan toen het vanzelf ging).
-const ATTACK = { buffer: .2, foeHp: 2 };
+// foeHp = leven van tegenstanders × dit getal (je slaat zelf en vaak). Per blok (stage) iets meer, want jij wordt ook sterker:
+// blok I 1,4 (was 2: gevechten duurden te lang voor je kleine hoeveelheid leven), daarna oplopend. Gemeten met balance.js.
+const ATTACK = { buffer: .2, foeHp: 1.6, foeHpStage: [1.4, 2, 2.2, 2.4, 2.5] };
+const foeHpMul = () => (ATTACK.foeHpStage && ATTACK.foeHpStage[S.stage]) || ATTACK.foeHp;
+// Schade van tegenstanders per blok: jouw harnas groeit mee (tot armor 3), dus later slaan ze iets harder. Afgerond, altijd minstens 1.
+ATTACK.foeDmgStage = [1, 1, 1.15, 1.25, 1.35];
+const foeDmgOf = dmg => dmg ? Math.max(1, Math.round(dmg * ((ATTACK.foeDmgStage && ATTACK.foeDmgStage[S.stage]) || 1))) : dmg;
 // Blokken (rechtermuisknop, K of Shift ingedrukt houden).
 // Met schild: zolang je de toets vasthoudt houd je klappen (en, als het schild dat kan, pijlen) van voren tegen (arc = halve hoek, rad).
 //   Je loopt dan shieldSpeed zo snel en slaat niet. Heel zware klappen (knock >= heavy: beer, olifant, charge te paard) breken erdoorheen:
@@ -589,7 +596,7 @@ function roundCfg(def, i) {
   return c;
 }
 const GOALS_DEFAULT = { survive: { time: 40 }, trample: { count: 4 }, champion: {}, timed: { time: 60 }, hold: { time: 20, radius: 34 } };
-const foeHpOf = t => Math.round((foeBase(t).hp + (foeBase(t).mount ? foeBase(t).mount.hp : 0)) * ATTACK.foeHp);
+const foeHpOf = t => Math.round((foeBase(t).hp + (foeBase(t).mount ? foeBase(t).mount.hp : 0)) * foeHpMul());
 // Nieuwe tegenstanders door de poorten links en rechts.
 function gateSpawn(list) {
   S.gate = 1.2; let i = 0;
@@ -843,9 +850,10 @@ function mkFoe(type, x, y) {
               after: base.after && { ...base.after, windup: base.after.windup * m.windup, cooldown: base.after.cooldown * m.cooldown },
               foot: base.foot && { ...base.foot, windup: base.foot.windup * m.windup, cooldown: base.foot.cooldown * m.cooldown },
               ranged: base.ranged && { ...base.ranged, arrow: base.ranged.arrow * m.arrow } };
-  d.hp = Math.round(base.hp * ATTACK.foeHp);   // je slaat zelf en vaak: twee keer zoveel leven
+  d.hp = Math.round(base.hp * foeHpMul());   // je slaat zelf en vaak: meer leven (zie ATTACK)
+  d.dmg = foeDmgOf(base.dmg); if (d.foot) d.foot.dmg = foeDmgOf(base.foot.dmg);
   if (base.speedVar) d.speed = base.speed * (base.speedVar[0] + Math.random() * (base.speedVar[1] - base.speedVar[0]));
-  if (d.mount) d.mount = { ...d.mount, hp: Math.round(d.mount.hp * ATTACK.foeHp) };
+  if (d.mount) d.mount = { ...d.mount, hp: Math.round(d.mount.hp * foeHpMul()) };
   return { side: 'foe', type, d, x, y, vx: 0, vy: 0, face: Math.atan2(P.y - y, P.x - x), hp: d.hp, state: 'walk', t: 0, cd: .2 + Math.random() * .4,
            flash: 0, lunge: 0, dead: 0, wob: Math.random() * 10, cracks: 0, shieldOn: !!d.shield, spear: d.weapon === 'spear', parryCd: 1.5, hasNet: d.ai === 'retiarius', breath: d.breath || 0, mount: d.mount ? { ...d.mount, max: d.mount.hp } : null, heading: Math.atan2(P.y - y, P.x - x) };
 }
@@ -1153,7 +1161,7 @@ function goForBread(f, dt) {
   if (!b) return false;
   if (bd < f.d.radius + BREAD.pick) {
     b.state = 'gone';
-    const heal = BREAD.heal * ATTACK.foeHp; f.hp = Math.min(f.d.hp, f.hp + heal);
+    const heal = BREAD.heal * foeHpMul(); f.hp = Math.min(f.d.hp, f.hp + heal);
     S.floats.push({ x: f.x, y: f.y - 22, text: '+' + fmt(heal), color: '#7ee36a', t: 1.1, size: 12 });
     arenaCheerAt(f.x, f.y, .6); SFX.cheer(.3);
     return false;
