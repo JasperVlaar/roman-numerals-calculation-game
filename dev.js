@@ -48,6 +48,10 @@
       <label>Show<select id="devFilter">${filters.map(([k, nm]) => `<option value="${k}">${nm}</option>`).join('')}</select></label>
       <label>Fight<select id="devFight">${opts.join('')}</select></label>
       <div class="dev-grid">
+        <label>Difficulty (game)<select id="devDiff">${Object.entries(DIFFICULTY).map(([k, d]) => `<option value="${k}">${d.nl}</option>`).join('')}</select></label>
+        <label>Bot plays like<select id="devBotLevel"><option value="auto">same as the game</option><option value="hard">a hard player (full skill)</option><option value="normal">a normal player</option><option value="easy">an easy player</option></select></label>
+      </div>
+      <div class="dev-grid">
         ${Object.entries(STATS).map(([k, d]) => `<label>${d.nl}<input type="number" min="0" max="30" step="1" id="dev_${k}" value="0"></label>`).join('')}
         <label>Weapon (1)<select id="devWeapon">${weapons}</select></label>
         <label>Bow (2)<select id="devBow">${bows}</select></label>
@@ -62,6 +66,14 @@
         <button class="primary" id="devGo">Fight</button>
         <button class="btn" id="devBot" title="Watch the player bot play this fight (balance.js)">Watch bot</button>
       </div>
+      <div class="dev-row">
+        <button class="btn" id="devRec" title="Record how you play (attacks on you, how you react, how you move after a strike)">● Record my play</button>
+        <button class="btn" id="devFit" title="Set the bot's sliders to your recorded play">Fit bot to me</button>
+        <button class="btn" id="devCmp" title="Let the bot play your recorded fights and compare">Compare</button>
+        <button class="btn" id="devRecClear">Clear</button>
+        <button class="btn" id="devBotReset" title="Bot back to its default settings">Reset bot</button>
+      </div>
+      <p class="muted small" id="devRecNote"></p>
       </section>
       <section class="dev-col">
       <h2>Test arena</h2>
@@ -87,6 +99,20 @@
     document.body.appendChild(box);
     $('devRandom').onclick = randomize;
     $('devGo').onclick = () => apply(true);
+    // Moeilijkheid van het spel (zelfde als op het startscherm) en hoe goed de bot zich voordoet.
+    $('devDiff').onchange = ev => { difficulty = ev.target.value; try { localStorage.setItem('rn-difficulty', difficulty); } catch (e) {} if (typeof showDifficulty === 'function') showDifficulty(); };
+    $('devBotLevel').onchange = ev => BALANCE.setLevel(ev.target.value);
+    $('devRec').onclick = () => BALANCE.rec.toggle();
+    $('devFit').onclick = () => BALANCE.rec.fit();
+    $('devCmp').onclick = () => BALANCE.rec.compare();
+    // Wissen en terugzetten pas na een tweede klik binnen 3 s: een opname kost uren spelen.
+    const sure = (id, fn) => { const b = $(id), label = b.textContent; b.onclick = () => {
+      if (b.dataset.armed) { delete b.dataset.armed; b.textContent = label; fn(); return; }
+      b.dataset.armed = '1'; b.textContent = 'Sure? Click again';
+      setTimeout(() => { if (b.dataset.armed) { delete b.dataset.armed; b.textContent = label; } }, 3000);
+    }; };
+    sure('devRecClear', () => BALANCE.rec.clear());
+    sure('devBotReset', () => BALANCE.rec.reset());
     $('devBot').onclick = () => {   // de speler-bot dit gevecht laten spelen, met zijn eigen logische uitrusting
       const [type, si, fi] = $('devFight').value.split(':').map((v, i) => i ? +v : v);
       $('dev').hidden = true; BALANCE.watch({ stage: si, idx: type === 't' ? 't' : fi });
@@ -203,7 +229,7 @@
   function open() {
     if (!box) build();
     S.paused = true; keys.clear();
-    note(); box.hidden = false; $('devFight').focus();
+    note(); if (typeof BALANCE !== 'undefined') { BALANCE.rec.render(); $('devBotLevel').value = BALANCE.level(); } $('devDiff').value = difficulty; box.hidden = false; $('devFight').focus();
   }
   function close() { box.hidden = true; if (['title', 'settings', 'credits', 'start', 'result', 'stats', 'town', 'shop', 'pick', 'judge'].every(id => $(id).hidden) && !S.over) S.paused = false; }
 })();

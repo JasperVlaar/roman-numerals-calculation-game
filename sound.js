@@ -207,6 +207,7 @@ const SFX = (() => {
     a.volume = Math.max(0, Math.min(1, vol * master * (.88 + Math.random() * .24)));
     a.preservesPitch = false; a.playbackRate = .9 + Math.random() * .2;   // klappen: klein verschil in echte toonhoogte, klinkt minder herhalend
     a.play().catch(() => {});
+    return a;
   }
   function startCrowd() {
     const src = pick('crowd'); if (!src || crowd) return;
@@ -284,7 +285,13 @@ const SFX = (() => {
     whoosh() { play('whoosh', MIX.whoosh); },
     meow() { play('meow', MIX.meow); },
     // Elk geluid uit SOUNDS bij naam; ontbreekt het bestand, dan de terugval.
-    fx(kind) { const k = ok[kind] && ok[kind].length ? kind : FALLBACK[kind]; if (k && ok[k] && ok[k].length) play(k, MIX[kind] ?? MIX[k] ?? .6); },
+    // max = hoogstens zoveel seconden (daarna kort wegfaden), bv. de sprong van de tijger: 1 s.
+    fx(kind, max) {
+      const k = ok[kind] && ok[kind].length ? kind : FALLBACK[kind];
+      if (!(k && ok[k] && ok[k].length)) return;
+      const a = play(k, MIX[kind] ?? MIX[k] ?? .6);
+      if (a && max) setTimeout(() => ramp(a, 0, 150, () => a.pause()), Math.max(0, max * 1000 - 150));
+    },
     purr(on) {
       if (!started) return;
       if (!purr) { purr = new Audio(encodeURI(PURR)); purr.loop = true; purr.onerror = () => {}; }

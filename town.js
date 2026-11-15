@@ -437,7 +437,7 @@ const TOWN = (() => {
       box.appendChild(card({
         title: fightLabel(),
         mode: goalInfo(roundCfg(f, 0)),
-        lines: [listSummary(f.foes) + (f.hatches ? ' · animals from the hatches' : ''), `${f.reward} d ${pips()}`],
+        lines: [listSummary(f.foes) + (f.hatches ? ' · animals from the hatches' : ''), `${f.reward} denarii ${pips()}`],
         cls: f.kind === 'boss' ? 'boss' : '', go: () => go('fight')
       }));
     } else {
@@ -456,7 +456,7 @@ const TOWN = (() => {
       box.appendChild(card({   // op slot tot je alle gevechten van dit blok gewonnen hebt
         title: `Tournament ${toRoman(S.stage + 1)}${retry ? ' (retry)' : ''}`,
         mode: { title: `${toRoman(t.rounds.length)} rounds to the death`, sub: t.rounds.map((r, i) => `${toRoman(i + 1)}: ${goalInfo(roundCfg(t, i)).title}`).join(' · ') },
-        lines: early ? [`Opens after ${left} more ${left === 1 ? 'fight' : 'fights'} ${pips()}`] : [`Final: ${listSummary(boss)}`, `${t.reward} d`],
+        lines: early ? [`Opens after ${left} more ${left === 1 ? 'fight' : 'fights'} ${pips()}`] : [`Final: ${listSummary(boss)}`, `${t.reward} denarii`],
         cls: 'deadly', locked: early, go: early ? null : () => go('tournament')
       }));
     }
@@ -599,7 +599,7 @@ const TOWN = (() => {
   function renderShop() {
     const def = SHOPS[current];
     $('shopEyebrow').textContent = def.nl;
-    $('shopMoney').textContent = `${S.money} d`;
+    $('shopMoney').textContent = `${S.money} denarii`;
     const list = $('wares'); list.innerHTML = '';
     for (const key of def.wares) {
       if (key === 'arrows') { list.appendChild(arrowRow()); continue; }

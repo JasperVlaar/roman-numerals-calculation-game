@@ -14,6 +14,7 @@ const C = {}; ['night','porphyry','bronze','sand','sand-2','ink','muted','blood'
 /* ---------- Instellingen: hier balanceer je het spel ---------- */
 // Lage getallen, zoals een slaaf begint: 8 leven, 2 schade met je vuisten.
 // Balans 14-11 (speler-bot, balance.js): leven 8 → 10.
+const MOVE = { back: .25 };   // recht achteruit 75% snelheid, schuin achteruit daartussen, opzij en vooruit 100%
 const PLAYER = { hp: 10, speed: 85, radius: 10, accel: 12, invuln: .6, weapon: 'fists' };
 // Stats: wat één punt doet. Raken en blokken zijn kansen; tegenstanders gebruiken dezelfde formules.
 const STATS = {
@@ -58,6 +59,8 @@ const WEAPONS = {
   falx: { name: 'Falx', kind: 'sword', dmg: 5, reach: 21, cooldown: 1, swing: .26, knock: 70, price: 200, hit: 'sweep', arc: 1.2, after: 2 },
   spatha: { name: 'Spatha', kind: 'sword', dmg: 7, reach: 23, cooldown: .95, swing: .24, knock: 90, price: 240, hit: 'sweep', arc: .75, after: 3 },
   // Scythische boog: ver, hard en snel.
+  // Pila: werpsperen als alternatief voor een boog (vak 2). ammo per gevecht, landen waar je mikt (tot range).
+  pila: { name: 'Pila (javelins)', kind: 'bow', throw: true, dmg: 5, range: 150, arrow: 260, reach: 0, cooldown: 1.1, swing: .3, knock: 60, price: 70, ammo: 3, after: 1 },
   scythian: { name: 'Scythian bow', kind: 'bow', dmg: 4, range: 220, arrow: 380, reach: 0, cooldown: .9, swing: .25, knock: 40, price: 260, after: 3 }
 };
 const isBow = k => !!k && WEAPONS[k].kind === 'bow';
@@ -100,6 +103,7 @@ const FOES = {
   // Sla je hem dan, dan stapt hij opzij en snijdt terug. Zijn sica haakt om je schild heen (hook: je schild blokt niet)
   // en laat je bloeden: bleed.dmg schade per seconde, bleed.time seconden lang; het stopt zodra jij hem raakt.
   thraex: { name: 'Thracian', plural: 'Thracians', hp: 14, dmg: 3, armor: 0, attack: 0, defense: 0, speed: 70, radius: 11, reach: 13, windup: .35, recover: .55, cooldown: 1.4, lunge: 14, weapon: 'sica', ai: 'thraex',
+           minWindup: .5,   // aanloop nooit korter dan dit, ook op 'hard': de sica haakt om je schild, dus je moet hem zien aankomen
            orbit: 30, dart: { speed: 220, time: .16 }, parry: { time: .8, cd: 4.5, step: 26, near: 30 }, hook: true, bleed: { dmg: 1, time: 3 },
            tunic: '#6a4a7a', belt: '#d49a48', hair: 'hair-1', skin: 'skin', helmet: 'thraex', parmula: true },
   // Hoplomachus: Griekse stijl, met een lange speer en een rond, hol bronzen schildje. Houdt je op speerafstand: komt je te
@@ -167,34 +171,38 @@ const FOES = {
   // Beer: traag en taai. Gaat op zijn achterpoten staan (rear: rode waaier voor hem, windup s) en haalt dan breed uit
   // (swipe.arc = halve hoek) met veel terugstoot. Onder rage van zijn leven wordt hij woest: sneller en korter aanzetten.
   bear: { name: 'bear', plural: 'bears', hp: 40, dmg: 5, armor: 1, attack: 0, defense: 0, speed: 55, radius: 15, reach: 16, windup: .8, recover: .9, cooldown: 1.2, lunge: 8, knock: 300, animal: true, ai: 'bear',
-          swipe: { arc: .75 }, rage: { at: .5, speed: 85, windup: .55 }, tunic: '#6b4a2e', hair: 'hair-2', skin: 'skin-2' },
+          // charge: elke 'every'-de aanval (1 op 3) een stormloop: richten (rode pijl, windup s) en dan snel rechtdoor, flinke klap.
+          // swipe: na de aanloop drie klauwhalen kort na elkaar (n, gap s), om en om links en rechts, elk mul × zijn schade.
+          swipe: { arc: .75, n: 3, gap: .22, mul: .6 }, rage: { at: .5, speed: 85, windup: .55 }, charge: { every: 3, windup: .6, speed: 280, time: .7, dmg: 8, knock: 380, min: 30, max: 230 }, tunic: '#6b4a2e', hair: 'hair-2', skin: 'skin-2' },
   // Olifant: baas-dier. Kan niet weggeduwd worden (heavy). Slurf: dichtbij een brede zwiep (trunk) die je ver wegslaat.
   // Stormloop: richten (rode baan, stampede.windup s) en dan rechtdoor tot de muur; vertrapt jou en ook andere vijanden
   // (stampede.trample schade). Tegen de muur: stun seconden verdoofd, en dan telt zijn armor niet.
-  elephant: { name: 'elephant', plural: 'elephants', hp: 70, dmg: 6, armor: 2, attack: 0, defense: 0, speed: 42, radius: 24, reach: 20, windup: .6, recover: .8, cooldown: 1.6, lunge: 6, knock: 320, animal: true, heavy: true, ai: 'elephant',
-          trunk: { dmg: 3, arc: 1, knock: 360 }, stampede: { windup: 1, speed: 250, time: 2.6, cd: 6, min: 70, trample: 10 }, stun: 2.2, tunic: '#8a8a86', hair: 'hair-2', skin: 'skin-2' },
+  elephant: { name: 'elephant', plural: 'elephants', hp: 70, dmg: 6, armor: 2, attack: 0, defense: 0, speed: 50, radius: 24, reach: 20, windup: .6, recover: .8, cooldown: 1.6, lunge: 6, knock: 320, animal: true, heavy: true, ai: 'elephant',
+          trunk: { dmg: 3, arc: 1, knock: 360 }, stampede: { windup: 1, lock: .35, speed: 250, time: 2.6, cd: 6, min: 70, trample: 10 }, turn: 6, stun: 2.2, tunic: '#8a8a86', hair: 'hair-2', skin: 'skin-2' },
   // Tijger: komt later binnen (door de poort) en springt op je af. Hij duikt eerst in elkaar en kijkt in een vaste
   // richting (rode pijl, windup seconden); dan stormt hij die kant op (dash), heel ver. Stap of rol opzij.
-  tiger: { name: 'tiger', plural: 'tigers', hp: 26, dmg: 4, armor: 0, attack: 0, defense: 0, speed: 62, radius: 12, reach: 0, windup: .8, recover: 1.1, cooldown: 1.2, lunge: 0, knock: 160, animal: true,
-          dash: { range: 190, speed: 380, time: .5 }, tunic: '#d9782e', hair: 'hair-2', skin: 'skin-2' },
+  // (14-11) korter wachten en stilstaan, sneller rennen, sprong 30% korter (380 × .35 = 133 i.p.v. 190), 1 s geluid bij de sprong.
+  tiger: { name: 'tiger', plural: 'tigers', hp: 26, dmg: 4, armor: 0, attack: 0, defense: 0, speed: 90, radius: 12, reach: 0, windup: .5, recover: .55, cooldown: .7, lunge: 0, knock: 160, animal: true,
+          dash: { range: 140, speed: 380, time: .35 }, tunic: '#d9782e', hair: 'hair-2', skin: 'skin-2' },
   // Leeuw: sluipt in een cirkel om je heen (orbit). Brult af en toe (roar): een ring om hem heen; sta je erin, dan loop
   // je slow.time seconden half zo snel. Springt (pounce: rode pijl, kort) als je met een ander bezig bent, of na
   // pounce.cd seconden. De sprong is kort: rol erdoorheen of stap opzij.
   lion: { name: 'lion', plural: 'lions', hp: 26, dmg: 5, armor: 0, attack: 0, defense: 0, speed: 66, radius: 13, reach: 0, windup: .5, recover: 1, cooldown: 1, lunge: 0, knock: 180, animal: true, ai: 'lion',
-          orbit: 85, roar: { windup: .7, radius: 115, cd: 6 }, slow: { time: 1.2, mul: .5 }, pounce: { range: 140, speed: 340, time: .32, cd: 2.8, busy: 1.2 },
+          // pounce: zigzag (n stukken, steeds ang radialen links/rechts van de richting), van tevoren als rode zigzag te zien; korter wachten.
+          orbit: 85, roar: { windup: .7, radius: 115, cd: 6 }, slow: { time: 1.2, mul: .5 }, pounce: { range: 210, speed: 380, time: .6, cd: 1.6, busy: .8, n: 4, ang: .85 },   // breder en verder (was 340 / .45 s / .55 rad)
           tunic: '#c9934a', hair: 'hair-2', skin: 'skin-2' },
   // Hyena: in een roedel. Bijten en wegrennen (flee s). Ruikt bloed: zit je in een net of heb je minder dan 'weak' van je
   // leven, dan bijten ze steeds door. En ze eten je XP-bolletjes op (smell = zo ver ruiken ze een bolletje) als ze kunnen.
   // Bestiarius: dierenvechter met een korte speer. In een escort-ronde moet jij hem in leven houden; de dieren jagen vooral op hem.
   // Hij blijft bij je in de buurt, deinst terug voor een dier dichter dan fear en prikt als er een binnen bereik komt.
   bestiarius: { name: 'bestiarius', plural: 'bestiarii', hp: 22, dmg: 2, armor: 0, attack: 0, defense: 0, speed: 70, radius: 10, reach: 18, windup: .35, recover: .5, cooldown: 1.4, lunge: 8, weapon: 'javelin', ai: 'bestiarius',
-           fear: 60, keep: 34, tunic: '#6d7a3a', belt: '#3b2a1e', hair: 'hair-1', skin: 'skin', cap: true, follow: true },
+           fear: 60, keep: 60, leash: 120, tunic: '#6d7a3a', belt: '#3b2a1e', hair: 'hair-1', skin: 'skin', cap: true, follow: true },
   hyena: { name: 'hyena', plural: 'hyenas', hp: 6, dmg: 1, armor: 0, attack: 0, defense: 0, speed: 96, radius: 9, reach: 8, windup: .22, recover: .25, cooldown: 1.1, lunge: 6, animal: true, ai: 'hyena',
            flee: .8, weak: .35, smell: 90, tunic: '#9a8460', hair: 'hair-2', skin: 'skin-2' },
 };
 // Kampioen (primus palus): de beste van zijn school. Schrijf 'champion:<klasse>' (bijv. 'champion:murmillo') in STAGES:
 // dezelfde klasse en hetzelfde gedrag, maar met meer leven, schade en armor, groter en met een gouden kam.
-const CHAMPION = { hp: 1.8, dmg: 1.3, armor: 1, size: 1.2, xp: 2.5 };
+const CHAMPION = { hp: 1.8, dmg: 1.15, armor: 1, size: 1.2, xp: 2.5 };
 function foeBase(type) {
   if (!type.startsWith('champion:')) return FOES[type];
   const b = FOES[type.slice(9)];
@@ -217,7 +225,7 @@ const STAGES = [
       { kind: 'normal', foes: [['slave', 1], ['archer', 1]], hatches: [{ after: 8, foes: [['slave', 1]] }], reward: 12 },   // tweede slaaf pas na 8 s
       { kind: 'normal', type: 'team', allies: [['tiro', 1], ['slave', 2]], foes: [['tiro', 2], ['archer', 1], ['slave', 2]], reward: 18 },
       { kind: 'boss', foes: [['murmillo', 1], ['slave', 2]], reward: 25 } ],
-    tourney: { kind: 'tournament', rounds: [[['slave', 3]], { type: 'ffa', foes: [['slave', 3], ['archer', 2]] }, [['champion:murmillo', 1]]], reward: 60 } },
+    tourney: { kind: 'tournament', rounds: [[['slave', 3]], { type: 'ffa', foes: [['slave', 12], ['archer', 8]] }, [['champion:murmillo', 1]]], reward: 60 } },   // ieder voor zich: druk, je vecht niet met iedereen
   // Vanaf blok 2 bouwt de chaos rustig op (plan-chaos): voetvolk (noxii) in golven, hyenaroedels, en een vast ritme per blok:
   // 1 opbouw-chaos, 2 duel, 3 speciaal, 4 grote chaos, 5 tussenbaas; toernooi: chaos → speciaal → eindbaas.
   // Blok 2: de Thraciër en de hoplomachus komen erbij. Eerste voetvolk en de eerste roedel hyena's (6). Brood van het publiek.
@@ -234,16 +242,20 @@ const STAGES = [
   // Blok 3: na toernooi II gaan de stallen open. De retiarius en de secutor komen erbij. Voetvolk 4–9, roedels van 6–8.
   { fights: [
       { kind: 'normal', foes: [['retiarius', 1], ['noxius', 4], ['noxiusClub', 1]], waves: { every: 9, foes: [['noxius', 3]], max: 2 }, reward: 35 },
-      { kind: 'normal', foes: [['champion:thraex', 1]], reward: 40 },   // duel (kampioen-Thraciër: de dimachaerus was in 7 s weg)
-      // Overleven: alleen met snelle tegenstanders die je moet ontwijken (sprints, sprongen, roedels), niet met trage die je ontloopt.
-      { kind: 'normal', foes: [['secutor', 1], ['hyena', 6]], goal: { kind: 'survive', time: 40 }, waves: { every: 14, foes: [['hyena', 4]], max: 2 },
-        hatches: [{ after: 10, foes: [['tiger', 1]] }, { after: 22, foes: [['lion', 1]] }], reward: 45 },
-      { kind: 'normal', foes: [['murmillo', 1], ['noxius', 6], ['noxiusClub', 2]], goal: { kind: 'hold', time: 20 }, extra: { at: .5, foes: [['hyena', 8]] }, reward: 55 },
+      { kind: 'normal', foes: [['champion:secutor', 1]], reward: 40 },   // duel (dimachaerus: in 7 s weg; kampioen-Thraciër: bijna niet te doen)
+      // Overleven: een massa zwakke tegenstanders, te veel om op tijd allemaal te verslaan; ontwijken en overleven.
+      { kind: 'normal', foes: [['noxius', 16], ['noxiusClub', 4], ['hyena', 8]], goal: { kind: 'survive', time: 40 }, waves: { every: 6, foes: [['noxius', 6]], max: 5 },
+        hatches: [{ after: 10, foes: [['tiger', 1]] }, { after: 20, foes: [['hyena', 8]] }, { after: 28, foes: [['lion', 1]] }], reward: 45 },
+      // Midden houden: veel drukker (4×), grotere cirkel.
+      { kind: 'normal', foes: [['murmillo', 2], ['noxius', 24], ['noxiusClub', 6]], goal: { kind: 'hold', time: 20 }, waves: { every: 8, foes: [['noxius', 6]], max: 3 },
+        extra: { at: .4, foes: [['hyena', 8]] }, hatches: [{ after: 12, foes: [['hyena', 8]] }], reward: 55 },
       { kind: 'boss', foes: [['murmillo', 1], ['retiarius', 1]], extra: { at: .5, foes: [['secutor', 1], ['hoplomachus', 1], ['noxius', 4]] }, reward: 70 } ],
     tourney: { kind: 'tournament', rounds: [
       { foes: [['thraex', 1], ['noxius', 6]], waves: { every: 9, foes: [['noxius', 3]], max: 2 } },
-      { type: 'escort', foes: [['hyena', 6]], hatches: [{ after: 8, foes: [['hyena', 4]] }, { after: 16, foes: [['lion', 1]] }] },
-      { foes: [['champion:secutor', 1], ['retiarius', 1]], extra: { after: 8, foes: [['lion', 2]] } }], reward: 200 } },
+      // Bestiarius beschermen: veel dieren kort na elkaar
+      { type: 'escort', foes: [['hyena', 8]], hatches: [{ after: 4, foes: [['hyena', 8]] }, { after: 8, foes: [['tiger', 1]] }, { after: 12, foes: [['hyena', 8]] },
+        { after: 16, foes: [['lion', 1]] }, { after: 20, foes: [['hyena', 6]] }] },
+      { foes: [['champion:secutor', 1], ['retiarius', 1]], extra: { after: 8, foes: [['lion', 1]] } }], reward: 200 } },   // was 2 leeuwen
   // Blok 4: de bereden vechters. Voetvolk 8–14, twee roedels van 8 tegelijk.
   { fights: [
       { kind: 'normal', foes: [['eques', 1], ['noxius', 6], ['noxiusClub', 2]], waves: { every: 9, foes: [['noxius', 4]], max: 2 }, reward: 80 },
@@ -254,13 +266,15 @@ const STAGES = [
     tourney: { kind: 'tournament', rounds: [
       { type: 'ffa', foes: [['noxius', 8], ['tiro', 3], ['dimachaerus', 1], ['murmillo', 1]] },
       { type: 'hunt', foes: [['lion', 1]], hatches: [{ after: 3, foes: [['hyena', 8]] }, { after: 3, foes: [['hyena', 8]] }] },
-      { foes: [['champion:eques', 1], ['essedarius', 1]], extra: { after: 8, foes: [['lion', 1], ['tiger', 1]] } }], reward: 320 } },
+      { foes: [['champion:eques', 1], ['essedarius', 1]], extra: { after: 8, foes: [['tiger', 1]] } }], reward: 320 } },   // was leeuw + tijger
   // Blok 5: de grote dieren en de beste gladiatoren. Voetvolk 12–25, twee roedels van 10 tegelijk. Het slottoernooi eindigt met een olifant.
   { fights: [
       { kind: 'normal', foes: [['bear', 1], ['noxius', 6], ['noxiusClub', 2]], goal: { kind: 'timed', time: 90 }, waves: { every: 10, foes: [['noxius', 4]], max: 2 }, reward: 150 },
       { kind: 'normal', foes: [['champion:thraex', 1]], reward: 160 },   // duel
-      { kind: 'normal', foes: [['elephant', 1], ['noxius', 12]], goal: { kind: 'trample', count: 10 }, waves: { every: 9, foes: [['noxius', 4]], max: 3 }, reward: 170 },
-      { kind: 'normal', foes: [['eques', 1], ['sagittarius', 1], ['champion:murmillo', 1], ['noxius', 10], ['noxiusClub', 4]], goal: { kind: 'champion' },
+      // Vertrappen: 40 laten vertrappen; er staan steeds ongeveer 40 tegenstanders in de arena (fill: wie valt, wordt aangevuld door de poorten).
+      { kind: 'normal', foes: [['elephant', 1], ['noxius', 24], ['noxiusClub', 6], ['slave', 6], ['tiro', 2], ['murmillo', 1], ['thraex', 1]], goal: { kind: 'trample', count: 40 },
+        fill: { count: 40, every: 1.2, foes: [['noxius', 6], ['noxiusClub', 2], ['slave', 2], ['tiro', 1], ['murmillo', .3], ['hoplomachus', .3], ['thraex', .3]] }, reward: 170 },
+      { kind: 'normal', foes: [['eques', 1], ['sagittarius', 1], ['champion:murmillo', 1], ['noxius', 10], ['noxiusClub', 4]],
         hatches: [{ after: 12, foes: [['hyena', 10]] }, { after: 12, foes: [['hyena', 10]] }], reward: 185 },
       { kind: 'boss', foes: [['elephant', 1], ['dimachaerus', 1], ['noxius', 8]], extra: { at: .5, foes: [['champion:murmillo', 1], ['noxius', 6]] }, reward: 220 } ],
     tourney: { kind: 'tournament', rounds: [
@@ -293,7 +307,13 @@ function fightTag(def) {
 }
 const listSummary = list => list.map(([t, n]) => `${n} ${n > 1 ? foeBase(t).plural : foeBase(t).name}`).join(' and ');
 // Na elk gevecht ga je de stad in; terug naar de arena door op de arena te klikken.
-const MONEY = { lossShare: .5 };
+const MONEY = { lossShare: 0 };   // geen boete meer bij verlies: het publiek beslist (MISSIO)
+// Missio bij een verloren gewoon gevecht of tussenbaas: kans = base + favor × (schade die je uitdeelde / alle leven van alle
+// tegenstanders), hoogstens max. Bijna gewonnen ≈ 90%, nooit onder 50%. Gespaard: je houdt de XP; anders vervalt die.
+// Je schild breekt na SHIELD.blocks goede blokken; het volgende gevecht (of de volgende toernooironde) heb je een nieuw.
+const SHIELD = { blocks: 5 };
+const MISSIO = { base: .5, favor: .4, max: .95 };
+function missioChance() { const favor = S.poolHp ? Math.min(1, S.dealt / S.poolHp) : 0; return Math.min(MISSIO.max, MISSIO.base + MISSIO.favor * favor); }
 // Uitrusting naast je wapen, in vakken: body (harnas), head (helm), shield (schild). Eén ding per vak.
 // armor = elke klap doet zoveel minder (maar altijd minstens 1); speed = loopsnelheid erbij of eraf;
 // knock = hoe ver je wordt weggeduwd (× dit getal); front = schild: pijlen van voren houdt het tegen, klappen van voren doen 1 minder.
@@ -318,7 +338,7 @@ const AMMO = { base: 5, price: 2 };
 const SHOPS = {
   smith:   { nl: 'Weaponsmith', la: 'Faber',      after: 0, wares: ['stick', 'gladius', 'hasta', 'sica', 'falx', 'spatha'] },
   armorer: { nl: 'Armorer',     la: 'Loricarius', after: 0, wares: ['leather', 'galea', 'secutorHelm', 'parma', 'scutum', 'lorica', 'squamata'] },
-  bowyer:  { nl: 'Bowyer',      la: 'Arcuarius',  after: 1, wares: ['arrows', 'bow', 'composite', 'scythian', 'quiver'] },
+  bowyer:  { nl: 'Bowyer',      la: 'Arcuarius',  after: 1, wares: ['arrows', 'bow', 'pila', 'composite', 'scythian', 'quiver'] },
   stable:  { nl: 'Stables',     la: 'Stabulum',   after: 2, wares: ['chariot', 'quadriga'] }
 };
 // Hoeveel toernooien je gewonnen hebt (voor winkels en spullen met 'after').
@@ -386,7 +406,8 @@ const HUNT = { nets: 3, capture: .5, hold: 2.5, range: 170, captureBonus: 5, pre
 const TYPES = { hunt: 'Hunt', escort: 'Protect the bestiarius', team: 'Team fight', ffa: 'Free for all' };
 // Haak (sica van de Thraciër) tegen je schild: geen schade, maar hij trekt je pull ver naar zich toe en je schild is
 // open seconden weg (witte rand: kwetsbaar). Dan kunnen anderen je raken; de Thraciër zelf moet eerst opnieuw aanvallen.
-const HOOK = { pull: 260, open: 1.1 };
+// drag = zo lang blijft hij daarna nog aan je trekken (dragSpeed), zodat de ruk twee keer zo lang duurt.
+const HOOK = { pull: 260, open: 1.1, drag: .35, dragSpeed: 170 };
 // Drukte remt: elke voetvolker (swarm) die tegen je aan staat maakt je per zoveel trager, hoogstens tot min.
 const CROWDED = { per: .1, min: .6, touch: 4 };
 // Brood van het publiek. Opwinding komt van doden (gewone tegenstander 1, voetvolk .3, gevangen dier 1), parades (.6) en
@@ -452,7 +473,7 @@ const me = {
   get ammoMax() { return S.gear.quiver ? GEAR[S.gear.quiver].capacity : AMMO.base; },
   get mount() { return GEAR[S.gear.mount] || {}; },
   get netMul() { const g = GEAR[S.gear.head]; return g && g.netMul || 1; },
-  get shield() { return !!S.gear.shield && S.active === 'melee'; },
+  get shield() { return !!S.gear.shield && S.active === 'melee' && !(P.shieldHp <= 0); },   // kapot (SHIELD): weg tot het volgende gevecht
   get haste() { return Math.max(STAT_RULES.hasteMin, 1 - STAT_RULES.haste * (S.stats.haste || 0)); },
   get meleeCd() { return WEAPONS[S.melee].cooldown * me.haste; },
   get shootCd() { const w = WEAPONS[PLAYER.weapon]; return w.cooldown * Math.max(STAT_RULES.shootMin, 1 - STAT_RULES.shoot * S.stats.agility) * me.haste; },
@@ -517,13 +538,14 @@ function arenaView(on) {
 }
 const CROWD = { min: .1, max: .6, test: .35 };
 function startFight() {
+  S.fightStamp = (S.fightStamp || 0) + 1;   // elk gevecht een eigen nummer (opname in balance.js)
   const def = fightDef(); S.emptyArena = false; document.body.classList.remove('arena-pick');
   const tour = def.kind === 'tournament' && !S.test, r = Math.abs(Math.sin(fightNumber() * 12.9898) * 43758.5453) % 1;   // vaste vulling per gevecht
   const fill = tour ? 1 : S.test ? CROWD.test : CROWD.min + (CROWD.max - CROWD.min) * r;
   setArenaCrowd(fill, tour); SFX.crowdSize(fill);   // legere arena: zachter publiek
   hideHint(); SFX.win(false);
   W.area = FIGHT_AREA; fitWorld(true);
-  Object.assign(P, { crowdMul: 1, bash: 0, bashCd: 0, hooked: 0, guard: false, guardT: 0, guardPress: false, guardBroken: 0, parryT: 0, parryCd: 0, parryLock: 0, parried: 0, riposte: 0, atkBuf: 0, bleed: null, slow: 0, slowMul: 1, roll: 0, rollInv: 0, rollCd: 0, netted: 0, heading: -Math.PI / 2, spd: 0, punch: 0, x: 0, y: W.ry * .45, vx: 0, vy: 0, face: -Math.PI / 2, hp: me.maxHp, cd: 0, swing: 0, hurt: 0, flash: 0, target: null, dead: false });
+  Object.assign(P, { shieldHp: SHIELD.blocks, crowdMul: 1, bash: 0, bashCd: 0, hooked: 0, guard: false, guardT: 0, guardPress: false, guardBroken: 0, parryT: 0, parryCd: 0, parryLock: 0, parried: 0, riposte: 0, atkBuf: 0, bleed: null, slow: 0, slowMul: 1, roll: 0, rollInv: 0, rollCd: 0, netted: 0, heading: -Math.PI / 2, spd: 0, punch: 0, x: 0, y: W.ry * .45, vx: 0, vy: 0, face: -Math.PI / 2, hp: me.maxHp, cd: 0, swing: 0, hurt: 0, flash: 0, target: null, dead: false });
   steer.active = false;
   S.foes = []; S.floats = []; S.dust = []; S.arrows = []; S.nets = []; S.javs = []; S.wrecks = []; S.calls = []; S.over = null; S.overT = 0; S.freeze = 0; S.shake = 0;
   S.intro = INTRO.step * INTRO.count; S.shout = 0; snapCam();
@@ -532,7 +554,7 @@ function startFight() {
   if (S.gear.mount && S.ranged) S.active = 'ranged';   // met een strijdwagen begin je op de wagen
   syncWeapon(); P.cdMax = 0;
   S.poolHp = [...roundsOf(def), ...extraOf(def).filter(Boolean).map(e => e.foes)].flat().reduce((n, [t, c]) => n + foeHpOf(t) * c, 0);
-  S.bonus = 0; S.captures = 0; S.excite = 0; S.breads = []; S.hitCount = 0;
+  S.bonus = 0; S.captures = 0; S.excite = 0; S.breads = []; S.hitCount = 0; S.pila = WEAPONS.pila.ammo; P.held = null;
   spawnRound();
 }
 // De tegenstanders van de huidige ronde (een gewoon gevecht heeft één ronde).
@@ -574,10 +596,33 @@ function spawnRound() {
     }
   };
   plan(c.hatches, 'hatch'); plan(c.waves, 'gate');
+  S.packs = {}; packUp(S.foes);
   S.teamColors = S.foes.some(f => f.side === 'hero');   // er is een team: kleuren aan
   for (const f of S.foes) teamTint(f);
   showGoalIntro();
   updateUI();
+}
+// Hyenaroedels: wie samen binnenkomt (begin, luik, poort), is één roedel. Een roedel cirkelt (circle s) op 'ring' afstand
+// om zijn doelwit, valt dan samen aan (charge s; ieder bijt één keer en rent weg) en trekt zich samen terug (regroup s).
+// Verschillende roedels letten niet op elkaar.
+const PACK = { ring: 90, gap: .38, circle: [1.6, 2.6], charge: 1.5, regroup: .9, spin: .45 };
+function packUp(list) {
+  const hy = list.filter(f => f.d.ai === 'hyena' && f.pack == null && f.side !== 'hero'); if (!hy.length) return;
+  const id = S.packN = (S.packN || 0) + 1, P_ = S.packs || (S.packs = {});
+  P_[id] = { mode: 'circle', t: PACK.circle[0] + Math.random() * (PACK.circle[1] - PACK.circle[0]), at: S.roundT || 0, ang: null, spin: (Math.random() < .5 ? -1 : 1) * PACK.spin, n: hy.length };
+  hy.forEach((f, i) => { f.pack = id; f.slot = i; });
+}
+function packOf(f) {
+  const pk = f.pack != null && S.packs && S.packs[f.pack]; if (!pk) return null;
+  if (pk.at !== S.roundT) {   // één keer per stap de klok van de roedel bijwerken
+    const dd = Math.max(0, (S.roundT || 0) - pk.at); pk.at = S.roundT; pk.t -= dd; if (pk.ang != null) pk.ang += pk.spin * dd;
+    if (pk.t <= 0) {
+      if (pk.mode === 'circle') { pk.mode = 'charge'; pk.t = PACK.charge; }
+      else if (pk.mode === 'charge') { pk.mode = 'regroup'; pk.t = PACK.regroup; }
+      else { pk.mode = 'circle'; pk.t = PACK.circle[0] + Math.random() * (PACK.circle[1] - PACK.circle[0]); }
+    }
+  }
+  return pk;
 }
 // Teamkleuren: in een gevecht met maten krijgen jouw kant groene en de tegenstanders rode kleding/harnas (dieren niet).
 const TEAM = { mix: .65 };
@@ -591,21 +636,22 @@ function teamTint(f) {
 function roundCfg(def, i) {
   const r = def.rounds && !Array.isArray(def.rounds[i]) ? def.rounds[i] : {};
   const c = {};
-  for (const k of ['type', 'goal', 'allies', 'hatches', 'waves', 'nets']) c[k] = r[k] ?? def[k];
+  for (const k of ['type', 'goal', 'allies', 'hatches', 'waves', 'nets', 'fill']) c[k] = r[k] ?? def[k];
   if (c.goal && GOALS_DEFAULT[c.goal.kind]) c.goal = { ...GOALS_DEFAULT[c.goal.kind], ...c.goal };
   return c;
 }
-const GOALS_DEFAULT = { survive: { time: 40 }, trample: { count: 4 }, champion: {}, timed: { time: 60 }, hold: { time: 20, radius: 34 } };
+const GOALS_DEFAULT = { survive: { time: 40 }, trample: { count: 4 }, timed: { time: 60 }, hold: { time: 20, radius: 48 } };   // (de kampioen-opdracht is eruit)
 const foeHpOf = t => Math.round((foeBase(t).hp + (foeBase(t).mount ? foeBase(t).mount.hp : 0)) * foeHpMul());
 // Nieuwe tegenstanders door de poorten links en rechts.
-function gateSpawn(list) {
+function gateSpawn(list, quiet) {
   S.gate = 1.2; let i = 0;
   for (const [type, count] of list) for (let k = 0; k < count; k++, i++) {
     const side = i % 2 ? 1 : -1, f = mkFoe(type, side * (W.rx - 18), (Math.floor(i / 2) - .5) * 22);
     f.face = side > 0 ? Math.PI : 0; f.cd = .8; teamTint(f); S.foes.push(f); call(type); S.poolHp += foeHpOf(type);
     for (let j = 0; j < 6; j++) S.dust.push({ x: f.x + (Math.random() - .5) * 16, y: f.y + (Math.random() - .5) * 16, t: 1 });
   }
-  arenaCheer(); SFX.cheer(.8); S.shake = Math.max(S.shake, 4);
+  if (!quiet) { arenaCheer(); SFX.cheer(.8); S.shake = Math.max(S.shake, 4); }
+  packUp(S.foes);
 }
 // Luiken en golven bijhouden: een luik schudt eerst (rode cirkel), gaat open en het dier springt eruit.
 function updateArena(dt) {
@@ -620,7 +666,7 @@ function updateArena(dt) {
         f.cd = .6; f.vx = Math.cos(a) * 60; f.vy = Math.sin(a) * 60; teamTint(f); S.foes.push(f); call(type); S.poolHp += foeHpOf(type);
       }
       for (let j = 0; j < 10; j++) S.dust.push({ x: x + (Math.random() - .5) * 26, y: y + (Math.random() - .5) * 26, t: 1 });
-      arenaCheer(); SFX.cheer(.8); SFX.fx('woodBreak'); S.shake = Math.max(S.shake, 4);
+      arenaCheer(); SFX.cheer(.8); SFX.fx('woodBreak'); S.shake = Math.max(S.shake, 4); packUp(S.foes);
     } else if (h.state === 'open' && h.t <= 0) h.state = 'closed';
   }
   if (S.collect > 0 || S.over) return;
@@ -633,6 +679,18 @@ function updateArena(dt) {
     const far = free.sort((a, b) => Math.hypot(b.fx * W.rx - P.x, b.fy * W.ry - P.y) - Math.hypot(a.fx * W.rx - P.x, a.fy * W.ry - P.y));
     const h = far[Math.floor(Math.random() * Math.min(2, far.length))];
     h.state = 'warn'; h.t = HATCH.warn; h.foes = q.foes; q.done = true; SFX.fx('netCharge');
+  }
+  // Aanvullen (fill): staan er minder dan count tegenstanders (zonder de olifant), dan komen er nieuwe door de poorten,
+  // hoogstens 4 tegelijk, elke 'every' s. foes = [soort, gewicht]: zwaardere soorten met een klein gewicht komen af en toe.
+  const F = S.cfg && S.cfg.fill;
+  if (F) {
+    S.fillT = (S.fillT || 0) - dt;
+    const alive = S.foes.filter(f => f.side !== 'hero' && targetable(f) && f.d.ai !== 'elephant').length;
+    if (alive < F.count && S.fillT <= 0) {
+      const tot = F.foes.reduce((n, [, w]) => n + w, 0), list = [];
+      for (let k = 0; k < Math.min(4, F.count - alive); k++) { let r = Math.random() * tot; const t = F.foes.find(([, w]) => (r -= w) <= 0) || F.foes[0]; list.push([t[0], 1]); }
+      gateSpawn(list, true); S.fillT = F.every || 1.5;
+    }
   }
 }
 
@@ -673,6 +731,7 @@ function strike(att) { if (TG === P) hitPlayer(att); else if (TG) hitUnit(TG, at
 // Een tegenstander of maat raakt een ander (niet jou).
 function hitUnit(t, att, dmg = att.d.dmg) {
   if (!targetable(t)) return;
+  t.lastBy = 'other';
   if (t.mount) { t.mount.hp -= dmg; t.flash = FEEL.flash; float(t.x, t.y - 22, '−' + fmt(dmg), C.muted); SFX.hit(); if (t.mount.hp <= 0) dismount(t); return; }
   if (!(t.netted > 0) && shieldBlocks(t, att)) { crack(t, 1, att); return; }
   if (t.state === 'parry') { t.parried = .35; SFX.block(); return; }   // de Thraciër pareert ook anderen (zonder tegenaanval)
@@ -689,7 +748,7 @@ function hitUnit(t, att, dmg = att.d.dmg) {
 // Iemand anders dan jij gaat neer.
 function foeDown(f) {
   f.state = 'dead'; f.dead = 1; f.vx *= 1.6; f.vy *= 1.6; f.netted = 0;
-  if (f.side !== 'hero') { dropXp(f); excite(f.d.swarm ? .3 : 1); }
+  if (f.side !== 'hero') { if (f.lastBy === 'me') dropXp(f); excite(f.d.swarm ? .3 : 1); }   // XP alleen als jíj hem versloeg
   checkExtra(); checkWin();
 }
 // Gewonnen? Verloren? Hangt af van het doel en het rondetype.
@@ -810,7 +869,7 @@ function goalText() {
   if (g.kind === 'hold') return `Hold the center · ${Math.floor(Math.min(S.holdT, g.time))}/${g.time}`;
   const all = S.foes.filter(f => f.side !== 'hero'), down = all.filter(f => !targetable(f)).length;
   if (c.type === 'hunt') return `Hunt · ${down}/${all.length}`;
-  return TYPES[c.type] || `Defeat all · ${down}/${all.length}`;
+  return TYPES[c.type] || 'Defeat all';   // geen aantal: dat verandert steeds door versterkingen
 }
 // Versterking: de poorten links en rechts gaan open en de nieuwe tegenstanders lopen het zand op.
 function checkExtra() {
@@ -822,7 +881,7 @@ function checkExtra() {
 }
 // Toernooi: volgende ronde. Een deel van je leven komt terug, nieuw aftellen.
 function nextRound() {
-  S.round++;
+  S.round++; P.shieldHp = SHIELD.blocks;   // nieuwe ronde: nieuw schild
   const heal = Math.min(me.maxHp - P.hp, Math.ceil(me.maxHp * TOURNAMENT.heal));
   P.hp += heal; P.hurt = 0;
   S.orbs = []; S.collect = 0; S.floats = []; S.arrows = [];
@@ -852,6 +911,7 @@ function mkFoe(type, x, y) {
               ranged: base.ranged && { ...base.ranged, arrow: base.ranged.arrow * m.arrow } };
   d.hp = Math.round(base.hp * foeHpMul());   // je slaat zelf en vaak: meer leven (zie ATTACK)
   d.dmg = foeDmgOf(base.dmg); if (d.foot) d.foot.dmg = foeDmgOf(base.foot.dmg);
+  if (base.minWindup) d.windup = Math.max(d.windup, base.minWindup);
   if (base.speedVar) d.speed = base.speed * (base.speedVar[0] + Math.random() * (base.speedVar[1] - base.speedVar[0]));
   if (d.mount) d.mount = { ...d.mount, hp: Math.round(d.mount.hp * foeHpMul()) };
   return { side: 'foe', type, d, x, y, vx: 0, vy: 0, face: Math.atan2(P.y - y, P.x - x), hp: d.hp, state: 'walk', t: 0, cd: .2 + Math.random() * .4,
@@ -861,6 +921,7 @@ function mkFoe(type, x, y) {
 /* ---------- Gevecht ---------- */
 // soft = omverrijden: geen hit-stop en weinig schudden, anders schokt het als je door een groep rijdt.
 function hitFoe(f, dmg, from, soft, crit) {
+  f.lastBy = from && from.d && from !== P ? 'other' : 'me';   // een ander (olifant die vertrapt) of jij (wapen, pijl, stoot, wagen)
   const w = WEAPONS[PLAYER.weapon];
   if (f.mount) {   // bereden: het paard of de wagen vangt de klap
     const real = Math.max(0, dmg);
@@ -940,9 +1001,10 @@ function updateJavs(dt) {
     j.t += dt;
     if (j.t >= j.T && !j.done) {
       j.done = true; j.stuck = 1.2;
-      const att = { x: j.x0, y: j.y0, d: { dmg: j.dmg, knock: 40 } };
-      if (!P.dead && j.side !== P.side && Math.hypot(P.x - j.x, P.y - j.y) <= JAVELIN.radius + PLAYER.radius * .5) hitPlayer(att);
-      for (const o of S.foes) if (targetable(o) && o.side !== j.side && Math.hypot(o.x - j.x, o.y - j.y) <= JAVELIN.radius + o.d.radius * .5) hitUnit(o, att);
+      const att = { x: j.x0, y: j.y0, d: { dmg: j.dmg, knock: 40 } }; let hit = false;
+      if (!P.dead && j.side !== P.side && Math.hypot(P.x - j.x, P.y - j.y) <= JAVELIN.radius + PLAYER.radius * .5) { hitPlayer(att); hit = true; }
+      for (const o of S.foes) if (targetable(o) && o.side !== j.side && Math.hypot(o.x - j.x, o.y - j.y) <= JAVELIN.radius + o.d.radius * .5) { if (j.mine) hitFoe(o, j.dmg, P, true); else hitUnit(o, att); hit = true; }
+      if (!hit) { j.ground = true; j.stuck = PICK.life; }   // mis: blijft in het zand steken
     }
     if (j.done) j.stuck -= dt;
   }
@@ -991,6 +1053,7 @@ function hitPlayer(f) {
       const a = Math.atan2(f.y - P.y, f.x - P.x);
       P.guard = false; P.guardBroken = HOOK.open; P.hooked = HOOK.open;
       P.vx += Math.cos(a) * HOOK.pull; P.vy += Math.sin(a) * HOOK.pull;
+      P.hookBy = realFoe(f) || f; P.hookDrag = HOOK.drag;
       S.shake = Math.max(S.shake, 3); SFX.whoosh(); SFX.block();
       return;
     }
@@ -1001,6 +1064,11 @@ function hitPlayer(f) {
       } else {
         P.block = .3; P.blockA = Math.atan2(f.y - P.y, f.x - P.x);
         S.freeze = FEEL.hitstop * .6; S.shake = Math.max(S.shake, 2); SFX.block(); blockedOk();
+        P.shieldHp = (P.shieldHp ?? SHIELD.blocks) - 1;
+        if (P.shieldHp <= 0) {   // kapot: splinters, geluid, en weg tot het volgende gevecht
+          P.guard = false; float(P.x, P.y - 30, 'shield broken', C.blood); SFX.fx('shieldBreak'); S.shake = Math.max(S.shake, 5);
+          for (let j = 0; j < 8; j++) S.dust.push({ x: P.x + Math.cos(P.face) * 12 + (Math.random() - .5) * 14, y: P.y + Math.sin(P.face) * 12 + (Math.random() - .5) * 14, t: .8 });
+        }
         if (!f.arrow && P.guardT <= BLOCK.perfect && src) { staggerFoe(src); P.riposte = BLOCK.riposte; arenaCheer(); SFX.cheer(.6); excite(.4); }   // net op tijd: hij wankelt
         return;
       }
@@ -1071,6 +1139,10 @@ function swingMelee(w, aim) {
 }
 // Schieten in richting aim; met een doelwit richt je een tikje voor (waar hij heen loopt).
 function shoot(w, aim, target) {
+  if (w.throw) {   // pila: werpen in plaats van schieten
+    if (!(S.pila > 0)) { if (!(P.noAmmo > 0)) { P.noAmmo = 2.5; const b = $('slot_ranged'); b.classList.remove('empty'); void b.offsetWidth; b.classList.add('empty'); } return; }
+    playerJav(w.dmg, aim, target, w.range); S.pila--; P.cd = P.cdMax = me.shootCd; P.swing = w.swing; updateUI(); return;
+  }
   if (S.ammo <= 0) {   // koker leeg: vak 2 knippert rood
     if (!(P.noAmmo > 0)) { P.noAmmo = 2.5; const b = $('slot_ranged'); b.classList.remove('empty'); void b.offsetWidth; b.classList.add('empty'); }
     return;
@@ -1179,13 +1251,15 @@ function drawBread(now) {
     if (b.state === 'fly') { const k = b.t / b.T; x = b.x0 + (b.x - b.x0) * k; y = b.y0 + (b.y - b.y0) * k; h = Math.sin(k * Math.PI) * 40; s = 1 + .35 * Math.sin(k * Math.PI); }
     else if (b.life < 2) a = Math.floor(now / 120) % 2 ? .35 : 1;   // bijna weg: knippert
     ctx.globalAlpha = a;
-    ctx.fillStyle = 'rgba(40,20,8,.28)'; ctx.beginPath(); ctx.ellipse(x + 2, y + 3, 6 * s, 4.5 * s, 0, 0, TAU2); ctx.fill();
+    ctx.fillStyle = 'rgba(40,20,8,.28)'; ctx.beginPath(); ctx.ellipse(x + 2, y + 3, 9 * s, 4.5 * s, b.spin, 0, TAU2); ctx.fill();
     ctx.save(); ctx.translate(x, y - h); ctx.rotate(b.spin + (b.state === 'fly' ? b.t * 8 : 0)); ctx.scale(s, s);
-    ctx.fillStyle = '#c99a5a'; ctx.strokeStyle = EDGE; ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.arc(0, 0, 6, 0, TAU2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = 'rgba(255,240,210,.25)'; ctx.beginPath(); ctx.arc(-1.5, -1.5, 3.2, 0, TAU2); ctx.fill();
-    ctx.strokeStyle = '#8a5a32'; ctx.lineWidth = 1;
-    for (let i = 0; i < 4; i++) { const r = i / 4 * Math.PI; ctx.beginPath(); ctx.moveTo(Math.cos(r) * 1.5, Math.sin(r) * 1.5); ctx.lineTo(Math.cos(r) * 5, Math.sin(r) * 5); ctx.stroke(); }
+    // langwerpig brood (zoals het Minecraft-brood): lichte korst, donkere rand, drie schuine sneden, een glimlicht
+    ctx.fillStyle = '#c98f4e'; ctx.strokeStyle = EDGE; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.roundRect(-9, -4.5, 18, 9, 4); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#e0ae6c'; ctx.beginPath(); ctx.roundRect(-7.5, -3.6, 15, 4.2, 2.2); ctx.fill();   // bovenkant, lichter
+    ctx.strokeStyle = '#7e4c22'; ctx.lineWidth = 1.3; ctx.lineCap = 'round';
+    for (const sx of [-4.5, 0, 4.5]) { ctx.beginPath(); ctx.moveTo(sx - 1.6, 2.2); ctx.lineTo(sx + 1.6, -2.8); ctx.stroke(); }   // sneden
+    ctx.lineCap = 'butt'; ctx.fillStyle = 'rgba(255,245,220,.45)'; ctx.fillRect(-6, -3.2, 3, 1);
     ctx.restore(); ctx.globalAlpha = 1;
   }
 }
@@ -1219,11 +1293,78 @@ function freeFoe(f) {
 function capture(f) {
   f.state = 'dead'; f.dead = 1; f.captured = true; f.vx = 0; f.vy = 0; f.netted = 0;
   dropXp(f); excite(1); S.captures++; S.bonus += HUNT.captureBonus;
-  S.floats.push({ x: f.x, y: f.y - 24, text: `+${HUNT.captureBonus} d`, color: C.coin, t: 1.4, size: 15 });
+  S.floats.push({ x: f.x, y: f.y - 24, text: `+${HUNT.captureBonus} denarii`, color: C.coin, t: 1.4, size: 15 });
   arenaCheer(); SFX.cheer(1); S.shake = Math.max(S.shake, 3);
   checkExtra(); checkWin();
 }
 // Net gooien (toets E): naar je muis, anders naar de dichtstbijzijnde tegenstander (een tikje voor hem), anders recht vooruit.
+/* ---------- Oppakken (E) ----------
+   Pijlen, werpsperen en netten van tegenstanders die in het zand liggen, kun je oprapen (E / B). Een pijl gaat bij je
+   pijlen; een speer of net heb je meteen in je hand (P.held, geen vak): je volgende klap gooit hem, daarna heb je je wapen weer.
+   life = zo lang blijven ze liggen; range = oprapen binnen (ruimte tussen jou en het ding). */
+const PICK = { life: 14, range: 16 };
+function pickables() {
+  const out = [];
+  for (const a of S.arrows) if (a.ground && !a.mine && a.stuck > 0) out.push({ kind: 'arrow', ref: a, x: a.x, y: a.y });
+  for (const j of S.javs) if (j.ground && j.stuck > 0) out.push({ kind: 'javelin', ref: j, x: j.x, y: j.y });
+  for (const n of S.nets) if (n.state === 'ground' && !n.mine) out.push({ kind: 'net', ref: n, x: n.x, y: n.y });
+  return out;
+}
+function nearestPick() {
+  let best = null, bd = PICK.range + PLAYER.radius;
+  for (const p of pickables()) { const d = Math.hypot(p.x - P.x, p.y - P.y); if (d < bd) { bd = d; best = p; } }
+  return best;
+}
+function tryPickup() {
+  if (P.dead || S.over || S.paused || S.intro > 0 || P.netted > 0 || me.riding) return false;
+  const p = nearestPick(); if (!p) return false;
+  if (p.kind === 'arrow') { p.ref.stuck = -1; S.ammo = Math.min(me.ammoMax + 10, S.ammo + 1); float(P.x, P.y - 20, '+1 arrow', C.ink); }
+  else {
+    if (p.kind === 'javelin') p.ref.stuck = -1; else p.ref.state = 'gone';
+    P.held = p.kind; if (S.active !== 'melee') { S.active = 'melee'; syncWeapon(); }   // meteen in je hand
+    float(P.x, P.y - 20, p.kind === 'net' ? 'net in hand' : 'javelin in hand', C.ink);
+  }
+  SFX.fx('roll'); updateUI(); return true;
+}
+function useE() { if (!tryPickup()) throwPlayerNet(); }
+// Speler werpt een speer: naar je muis of doelwit, tot range ver; hij landt daar (net als bij de ruiters).
+function playerJav(dmg, aim, target, range) {
+  let x, y; const mouse = steer.mouse && !(typeof PAD !== 'undefined' && PAD.active);
+  if (target) { x = target.x + target.vx * .3; y = target.y + target.vy * .3; }
+  else if (mouse) { x = steer.hx; y = steer.hy; }
+  else { x = P.x + Math.cos(aim) * range; y = P.y + Math.sin(aim) * range; }
+  const dx = x - P.x, dy = y - P.y, dd = Math.hypot(dx, dy) || 1; if (dd > range) { x = P.x + dx / dd * range; y = P.y + dy / dd * range; }
+  const r = Math.hypot(x / (W.rx - 10), y / (W.ry - 10)); if (r > 1) { x /= r; y /= r; }
+  P.face = Math.atan2(y - P.y, x - P.x);
+  S.javs.push({ side: P.side, mine: true, x0: P.x, y0: P.y, x, y, t: 0, T: JAVELIN.flight * .8, dmg }); SFX.fx('javelin');
+}
+function throwHeld(target) {
+  const kind = P.held; P.held = null;
+  if (kind === 'javelin') { const aim = target ? Math.atan2(target.y - P.y, target.x - P.x) : P.face; playerJav(WEAPONS.pila.dmg, aim, target, WEAPONS.pila.range); }
+  else if (kind === 'net') { S.netsLeft = (S.netsLeft || 0) + 1; throwPlayerNet(); }
+  P.cd = P.cdMax = .5; P.swing = .3; updateUI();
+}
+// In je hand (opgeraapt): een speer of een opgerold net; en boven wat je kunt oprapen een toets.
+function drawHeld(now) {
+  if (P.held && !P.dead) {
+    ctx.save(); ctx.translate(P.x, P.y); ctx.rotate(P.face);
+    if (P.held === 'javelin') {
+      ctx.strokeStyle = EDGE; ctx.lineWidth = 3.4; ctx.beginPath(); ctx.moveTo(-8, 7); ctx.lineTo(18, 7); ctx.stroke();
+      ctx.strokeStyle = '#8a5a32'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-8, 7); ctx.lineTo(18, 7); ctx.stroke();
+      ctx.fillStyle = C.iron; ctx.beginPath(); ctx.moveTo(24, 7); ctx.lineTo(17, 4.5); ctx.lineTo(17, 9.5); ctx.fill();
+    } else {
+      ctx.fillStyle = 'rgba(214,196,150,.95)'; ctx.strokeStyle = EDGE; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.ellipse(6, 8, 6, 4, 0, 0, TAU2); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = 'rgba(90,60,30,.7)'; ctx.lineWidth = .8; for (const k of [-3, 0, 3]) { ctx.beginPath(); ctx.moveTo(6 + k, 4.5); ctx.lineTo(6 + k, 11.5); ctx.stroke(); }
+    }
+    ctx.restore();
+  }
+  const p = !P.dead && !S.over && nearestPick();
+  if (p) {   // toets boven het ding: E (of B op de controller)
+    const key = typeof PAD !== 'undefined' && PAD.active ? 'B' : 'E', y = p.y - 16 - Math.sin(now / 200) * 1.5;
+    ctx.fillStyle = 'rgba(245,234,214,.95)'; ctx.strokeStyle = EDGE; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.roundRect(p.x - 6, y - 6, 12, 12, 3); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#2a1a12'; ctx.font = '700 8px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(key, p.x, y + .5);
+  }
+}
 function throwPlayerNet() {
   if (!(S.netsLeft > 0) || P.dead || S.over || S.paused || S.intro > 0 || P.netted > 0 || P.roll > 0 || S.switching > 0 || me.riding) return;
   let x, y; const mouse = steer.mouse && !(typeof PAD !== 'undefined' && PAD.active);
@@ -1268,10 +1409,10 @@ function endFight(won) {
   if (won) {
     S.delta = reward + (S.bonus || 0); S.money += S.delta;
   } else {
-    arenaJeer(); SFX.boo(1); S.xp = S.xpStart; S.points = S.pointsStart;   // verloren: XP en punten uit dit gevecht vervallen
-    // gewoon gevecht of tussenbaas: boete. Toernooi: geen boete, Caesar beslist (openMercy).
-    const fine = def.kind === 'tournament' ? 0 : Math.min(S.money, Math.round(reward * MONEY.lossShare));
-    S.delta = -fine; S.money -= fine;
+    arenaJeer(); SFX.boo(1);
+    // Toernooi: XP weg, Caesar beslist over je leven (openMercy). Gewoon gevecht: het publiek beslist over je XP (openMissio).
+    if (def.kind === 'tournament') { S.xp = S.xpStart; S.points = S.pointsStart; }
+    S.delta = 0;
   }
   updateUI();
 }
@@ -1308,7 +1449,7 @@ const AI = {
     if (f.state === 'walk') {
       f.face = lerpAngle(f.face, Math.atan2(ey, ex), 1 - Math.exp(-dt * 6));
       mx = Math.cos(f.face) * f.d.speed; my = Math.sin(f.face) * f.d.speed;
-      if (!TG.dead && f.cd === 0 && d <= D.range) { f.state = 'windup'; f.t = f.d.windup; f.aim = Math.atan2(ey, ex); }
+      if (!TG.dead && f.cd === 0 && d <= D.range) { f.state = 'windup'; f.t = f.d.windup; f.aim = Math.atan2(ey, ex); SFX.fx('tiger', 1); }
     } else if (f.state === 'windup') {
       f.t -= dt; f.face = f.aim;
       if (f.t <= 0) { f.state = 'dash'; f.t = D.time; f.hitP = false; SFX.cheer(.5); }
@@ -1613,17 +1754,35 @@ const AI = {
   bear(f, dt, ex, ey, d, gap) {
     let mx = 0, my = 0; const at = Math.atan2(ey, ex), R = f.d.rage;
     if (!f.raged && f.hp <= f.d.hp * R.at) { f.raged = true; f.d = { ...f.d, speed: R.speed, windup: R.windup }; SFX.fx('bear'); S.shake = Math.max(S.shake, 4); }
+    const Ch = f.d.charge, chargeNext = Ch && (f.atkN || 0) % Ch.every === Ch.every - 1;
+    if (f.state === 'chargeAim') { f.t -= dt; f.face = f.aim; if (f.t <= 0) { f.state = 'charge'; f.t = Ch.time; f.hitP = false; SFX.fx('bear', 1); } return [0, 0]; }
+    if (f.state === 'charge') {
+      f.t -= dt; mx = Math.cos(f.aim) * Ch.speed; my = Math.sin(f.aim) * Ch.speed;
+      if (!f.hitP && gap <= 3) { f.hitP = true; strike({ ...f, d: { ...f.d, dmg: foeDmgOf(Ch.dmg), knock: Ch.knock } }); }
+      if (f.t <= 0) { f.state = 'recover'; f.t = f.d.recover; f.cd = f.d.cooldown; f.atkN = (f.atkN || 0) + 1; }
+      return [mx, my];
+    }
     if (f.state === 'walk') {
       f.face = lerpAngle(f.face, at, 1 - Math.exp(-dt * 5));
       if (gap > f.d.reach * .5) { mx = Math.cos(f.face) * f.d.speed; my = Math.sin(f.face) * f.d.speed; }
-      if (!TG.dead && gap <= f.d.reach && f.cd === 0) { f.state = 'windup'; f.t = f.d.windup; f.aim = at; }
+      if (!TG.dead && chargeNext && f.cd === 0 && gap >= Ch.min && gap <= Ch.max) { f.state = 'chargeAim'; f.t = Ch.windup; f.aim = at; return [0, 0]; }
+      if (!TG.dead && gap <= f.d.reach && f.cd === 0) { f.state = 'windup'; f.t = f.d.windup; f.aim = at; if (chargeNext) f.atkN = (f.atkN || 0) + 1; }   // te dichtbij voor een stormloop: gewoon slaan
     } else if (f.state === 'windup') {   // op de achterpoten: de richting ligt vast
       f.t -= dt; f.face = f.aim;
-      if (f.t <= 0) {
-        f.lunge = 1; f.state = 'recover'; f.t = f.d.recover; f.cd = f.d.cooldown;
+      if (f.t <= 0) { f.state = 'swipes'; f.combo = f.d.swipe.n; f.t = 0; f.atkN = (f.atkN || 0) + 1; }
+    } else if (f.state === 'swipes') {   // drie klauwhalen, om en om
+      f.t -= dt; f.face = lerpAngle(f.face, at, 1 - Math.exp(-dt * 4)); f.aim = f.face;
+      const Sw = f.d.swipe;
+      if (f.t <= 0 && f.combo > 0) {
+        f.combo--; f.t = Sw.gap; f.lunge = 1; f.clawT = .16; f.clawSide = f.combo % 2 ? 1 : -1;
         const off = Math.abs(((at - f.aim + Math.PI * 3) % TAU2) - Math.PI);
-        if (gap <= f.d.reach + f.d.lunge && off <= f.d.swipe.arc + .2) { if (Math.random() < blockOf(TG)) blocked(TG, f); else strike(f); }
+        if (gap <= f.d.reach + f.d.lunge && off <= Sw.arc + .2) {
+          const hit = { ...f, d: { ...f.d, dmg: Math.max(1, Math.round(f.d.dmg * Sw.mul)), knock: f.combo ? 60 : f.d.knock } };   // de laatste haal duwt je weg
+          if (Math.random() < blockOf(TG)) blocked(TG, f); else strike(hit);
+        }
       }
+      if (f.combo <= 0 && f.t <= 0) { f.state = 'recover'; f.t = f.d.recover; f.cd = f.d.cooldown; }
+      return [Math.cos(f.face) * 20, Math.sin(f.face) * 20];   // stapt mee naar voren
     } else if (f.state === 'recover') { f.t -= dt; if (f.t <= 0) f.state = 'walk'; }
     return [mx, my];
   },
@@ -1632,7 +1791,8 @@ const AI = {
     let mx = 0, my = 0; const at = Math.atan2(ey, ex), T = f.d.trunk, St = f.d.stampede;
     f.runCd = (f.runCd === undefined ? St.cd * .4 : Math.max(0, f.runCd - dt));
     if (f.state === 'stunned') { f.t -= dt; if (f.t <= 0) { f.state = 'walk'; f.runCd = St.cd; } return [0, 0]; }
-    if (f.state === 'aim') { f.t -= dt; f.face = f.aim; if (f.t <= 0) { f.state = 'run'; f.t = St.time; f.hitP = false; f.hitFoes = new Set(); SFX.fx('elephant'); SFX.cheer(.8); } return [0, 0]; }
+    // richten: hij volgt je tot de laatste St.lock s, dan ligt de baan vast (eerder lag hij meteen vast)
+    if (f.state === 'aim') { f.t -= dt; if (f.t > St.lock) f.aim = lerpAngle(f.aim, at, 1 - Math.exp(-dt * 6)); f.face = f.aim; if (f.t <= 0) { f.state = 'run'; f.t = St.time; f.hitP = false; f.hitFoes = new Set(); SFX.fx('elephant'); SFX.cheer(.8); } return [0, 0]; }
     if (f.state === 'run') {
       f.t -= dt; mx = Math.cos(f.aim) * St.speed; my = Math.sin(f.aim) * St.speed;
       if (!f.hitP && gap <= 2) { f.hitP = true; strike(f); }
@@ -1658,7 +1818,7 @@ const AI = {
       return [0, 0];
     }
     if (f.state === 'recover') { f.t -= dt; if (f.t <= 0) f.state = 'walk'; return [0, 0]; }
-    f.face = lerpAngle(f.face, at, 1 - Math.exp(-dt * 2.5));
+    f.face = lerpAngle(f.face, at, 1 - Math.exp(-dt * (f.d.turn || 2.5)));   // draait sneller bij (was 2,5)
     if (gap > f.d.reach * .6) { mx = Math.cos(f.face) * f.d.speed; my = Math.sin(f.face) * f.d.speed; }
     if (!TG.dead && f.runCd === 0 && d >= St.min) { f.state = 'aim'; f.t = St.windup; f.aim = at; return [0, 0]; }
     if (!TG.dead && gap <= f.d.reach && f.cd === 0) { f.state = 'windup'; f.t = f.d.windup; f.aim = at; }
@@ -1700,7 +1860,7 @@ const AI = {
     }
     if (f.state === 'windup') { f.t -= dt; f.face = f.aim; if (f.t <= 0) { f.state = 'dash'; f.t = J.time; f.hitP = false; } return [0, 0]; }
     if (f.state === 'dash') {
-      f.t -= dt; mx = Math.cos(f.aim) * J.speed; my = Math.sin(f.aim) * J.speed;
+      f.t -= dt; const a = zigAngle(f, J.time - f.t); f.face = a; mx = Math.cos(a) * J.speed; my = Math.sin(a) * J.speed;
       if (!f.hitP && gap <= 2) { f.hitP = true; strike(f); }
       if (f.t <= 0) { f.state = 'recover'; f.t = f.d.recover; f.jumpCd = J.cd; }
       return [mx, my];
@@ -1712,12 +1872,13 @@ const AI = {
     mx = (ex / d * radial - ey / d * side * .75) * f.d.speed; my = (ey / d * radial + ex / d * side * .75) * f.d.speed;
     const busy = TG.target && TG.target !== f && TG.target.state !== 'dead' && TG.cd > 0;   // jij slaat een ander
     if (!TG.dead && f.roarCd === 0 && d <= R.radius * 1.2) { f.state = 'roar'; f.t = R.windup; return [0, 0]; }
-    if (!TG.dead && d <= J.range && (f.jumpCd === 0 || (busy && f.jumpCd < J.cd - J.busy))) { f.state = 'windup'; f.t = f.d.windup; f.aim = at; return [0, 0]; }
+    if (!TG.dead && d <= J.range && (f.jumpCd === 0 || (busy && f.jumpCd < J.cd - J.busy))) { f.state = 'windup'; f.t = f.d.windup; f.aim = at; f.zig = Math.random() < .5 ? 1 : -1; SFX.fx('lion', 1); return [0, 0]; }
     return [mx, my];
   },
   // Hyena: XP-bolletjes eten als die er liggen, anders bijten en wegrennen; ben jij zwak of gevangen, dan doorbijten.
   hyena(f, dt, ex, ey, d, gap) {
     let mx = 0, my = 0; const at = Math.atan2(ey, ex), frenzy = TG.netted > 0 || TG.hp <= maxHp(TG) * f.d.weak;
+    const pk = !frenzy && packOf(f);   // roedel: samen rondcirkelen, samen aanvallen, samen terug
     if (f.state === 'windup') {
       f.t -= dt; f.face = lerpAngle(f.face, at, 1 - Math.exp(-dt * 8));
       if (f.t <= 0) { f.lunge = 1; f.cd = frenzy ? f.d.cooldown * .5 : f.d.cooldown; if (gap <= f.d.reach + f.d.lunge) strike(f); f.state = frenzy ? 'recover' : 'flee'; f.t = frenzy ? f.d.recover : f.d.flee; }
@@ -1725,9 +1886,20 @@ const AI = {
     }
     if (f.state === 'flee') { f.t -= dt; f.face = lerpAngle(f.face, at + Math.PI, 1 - Math.exp(-dt * 8)); mx = -ex / d * f.d.speed; my = -ey / d * f.d.speed; if (f.t <= 0) f.state = 'walk'; return [mx, my]; }
     if (f.state === 'recover') { f.t -= dt; if (f.t <= 0) f.state = 'walk'; return [0, 0]; }
+    if (pk && pk.mode !== 'charge') {   // cirkelen (op hun plek in de kring) of samen terugtrekken
+      if (pk.ang == null) pk.ang = Math.atan2(f.y - TG.y, f.x - TG.x);
+      const R = pk.mode === 'circle' ? PACK.ring : PACK.ring + 45, a = pk.ang + (f.slot - (pk.n - 1) / 2) * PACK.gap;
+      const tx = TG.x + Math.cos(a) * R - f.x, ty = TG.y + Math.sin(a) * R - f.y, tl = Math.hypot(tx, ty);
+      if (tl > 6) { const sp = f.d.speed * (pk.mode === 'regroup' ? 1 : Math.min(1, tl / 40 + .35)); mx = tx / tl * sp; my = ty / tl * sp; }
+      f.face = lerpAngle(f.face, tl > 20 ? Math.atan2(ty, tx) : at, 1 - Math.exp(-dt * 8));
+      if (pk.mode === 'circle') {   // onderweg een bolletje meepikken mag
+        for (const o of S.orbs) if (o.state === 'free' && Math.hypot(o.x - f.x, o.y - f.y) < f.d.radius) { o.state = 'gone'; f.chew = .4; SFX.fx('hyena'); }
+      }
+      return [mx, my];
+    }
     // een bolletje in de buurt? Opeten (behalve als ze bloed ruiken).
     let orb = null, od = f.d.smell;
-    if (!frenzy) for (const o of S.orbs) if (o.state === 'free') { const q = Math.hypot(o.x - f.x, o.y - f.y); if (q < od) { od = q; orb = o; } }
+    if (!frenzy && !pk) for (const o of S.orbs) if (o.state === 'free') { const q = Math.hypot(o.x - f.x, o.y - f.y); if (q < od) { od = q; orb = o; } }
     if (orb) {
       const a = Math.atan2(orb.y - f.y, orb.x - f.x); f.face = lerpAngle(f.face, a, 1 - Math.exp(-dt * 10));
       mx = Math.cos(a) * f.d.speed; my = Math.sin(a) * f.d.speed;
@@ -1750,7 +1922,9 @@ const AI = {
     if (f.state === 'recover') { f.t -= dt; if (f.t <= 0) f.state = 'walk'; }
     if (f.state === 'walk' && !TG.dead && gap <= f.d.reach && f.cd === 0) { f.state = 'windup'; f.t = f.d.windup; f.aim = at; return [0, 0]; }
     const px = P.x - f.x, py = P.y - f.y, pd = Math.hypot(px, py) || 1;
-    if (!P.dead && pd > f.d.keep) { mx += px / pd; my += py / pd; }               // naar jou toe
+    // Loopt mee, maar plakt niet: pas als je verder dan leash weg bent, loopt hij je achterna tot hij weer binnen keep staat.
+    if (pd > f.d.leash) f.following = true; else if (pd < f.d.keep) f.following = false;
+    if (!P.dead && f.following) { mx += px / pd; my += py / pd; }
     if (gap < f.d.fear) { const k = 1.4 * (1 - gap / f.d.fear); mx -= ex / d * k; my -= ey / d * k; }   // weg van het dier
     const l = Math.hypot(mx, my);
     if (l > .15) { mx = mx / l * f.d.speed; my = my / l * f.d.speed; } else { mx = 0; my = 0; }
@@ -1822,6 +1996,10 @@ function update(dt) {
       else if (!steer.down) steer.active = false;
     }
   }
+  // Thraciër trekt je nog even mee (HOOK.drag)
+  if (P.hookDrag > 0 && P.hookBy && !P.dead) { P.hookDrag -= dt; const hx = P.hookBy.x - P.x, hy = P.hookBy.y - P.y, hl = Math.hypot(hx, hy) || 1; if (hl > 20) { tx = tx * .3 + hx / hl * HOOK.dragSpeed; ty = ty * .3 + hy / hl * HOOK.dragSpeed; } }
+  // Achteruit lopen (weg van waar je kijkt) gaat iets langzamer: MOVE.back = zoveel trager recht achteruit, opzij niet.
+  if ((tx || ty) && !me.riding) { const back = Math.max(0, -Math.cos(Math.atan2(ty, tx) - P.face)), m = 1 - MOVE.back * back; tx *= m; ty *= m; }
   let k = 1 - Math.exp(-dt * PLAYER.accel);
   if (me.riding && !P.dead) {
     // Strijdwagen: je stuurt een richting, de wagen draait daar langzaam heen en rijdt altijd door.
@@ -1905,6 +2083,7 @@ function update(dt) {
   P.punch = Math.max(0, (P.punch || 0) - dt); P.noAmmo = Math.max(0, (P.noAmmo || 0) - dt);
   // Zelf slaan: alleen als je drukt (P.atkBuf), en niet tijdens wisselen, rollen, in het net, achter je schild of na een gemiste parade.
   const busy = S.switching > 0 || P.roll > 0 || P.netted > 0 || P.guard || P.parryLock > 0 || P.parryT > 0 || P.dead;
+  if (P.atkBuf > 0 && P.held && P.cd === 0 && !busy) { P.atkBuf = 0; throwHeld(inReach || inRange ? best : null); }   // opgeraapte speer of net: eerst die gooien
   if (P.atkBuf > 0 && P.guard && me.shield && !(P.bashCd > 0) && !P.dead) { P.atkBuf = 0; shieldBash(); }   // slaan achter je schild: schildstoot
   if (P.atkBuf > 0 && P.cd === 0 && !busy) {
     P.atkBuf = 0;
@@ -1994,7 +2173,7 @@ function update(dt) {
       const o = S.foes.find(o => targetable(o) && o.side !== (a.side || 'foe') && Math.hypot(a.x - o.x, a.y - o.y) < o.d.radius + 2);
       if (o) { hitUnit(o, from); a.stuck = -1; continue; }
     }
-    if (a.t > a.life || (a.x / W.rx) ** 2 + (a.y / W.ry) ** 2 > 1) a.stuck = 1.5;
+    if (a.t > a.life || (a.x / W.rx) ** 2 + (a.y / W.ry) ** 2 > 1) { const inside = (a.x / W.rx) ** 2 + (a.y / W.ry) ** 2 <= 1; a.stuck = inside ? PICK.life : 1.5; a.ground = inside; }   // in het zand: op te rapen
   }
   S.arrows = S.arrows.filter(a => a.stuck >= 0);
   for (const o of S.orbs) {
@@ -2069,10 +2248,12 @@ function draw(now) {
       ctx.strokeStyle = `rgba(255,255,255,${.55 + .25 * Math.sin(now / 60)})`; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(f.x, f.y, f.d.radius + 6, 0, TAU2); ctx.stroke();
     }
   }
+  drawNets(now, 'ground');   // een los net op de grond: je loopt eroverheen
   drawJavs();
   drawArrows();
   drawPlayer(now);
-  drawNets(now);
+  drawNets(now, 'top');      // in de lucht of om iemand heen: bovenop
+  drawHeld(now);
   if (P.rollCd > 0 && !P.dead) {   // rol laadt op: dunne ring om je voeten
     const k = 1 - P.rollCd / Math.max(ROLL.cdMin, ROLL.cd - ROLL.cdAgi * S.stats.agility);
     ctx.strokeStyle = 'rgba(245,234,214,.35)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(P.x, P.y, PLAYER.radius + 3, -Math.PI / 2, -Math.PI / 2 + k * TAU2); ctx.stroke();
@@ -2266,6 +2447,11 @@ function drawPlayer(now) {
     ctx.strokeStyle = `rgba(226,179,94,${.8 * (1 - k)})`; ctx.lineWidth = 4; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.arc(P.x, P.y, PLAYER.radius + 6 + BASH.reach * k, P.face - BASH.arc * .8, P.face + BASH.arc * .8); ctx.stroke(); ctx.lineCap = 'butt';
   }
+  if (P.guard && S.gear.shield) {   // hoeveel blokken je schild nog houdt: bolletjes boven je
+    const n = SHIELD.blocks, left = Math.max(0, P.shieldHp ?? n);
+    for (let i = 0; i < n; i++) { const x = P.x + (i - (n - 1) / 2) * 5, y = P.y - PLAYER.radius - 9;
+      ctx.fillStyle = i < left ? C.coin : 'rgba(30,15,8,.55)'; ctx.strokeStyle = EDGE; ctx.lineWidth = .8; ctx.beginPath(); ctx.arc(x, y, 1.8, 0, TAU2); ctx.fill(); ctx.stroke(); }
+  }
   if (P.guard) {   // achter je schild: gele rand aan de voorkant (blokt)
     ctx.strokeStyle = 'rgba(226,179,94,.75)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.arc(P.x, P.y, PLAYER.radius + 7, P.face - BLOCK.arc * .8, P.face + BLOCK.arc * .8); ctx.stroke(); ctx.lineCap = 'butt';
@@ -2284,6 +2470,13 @@ function drawPlayer(now) {
     drawBody(P, PLAYER.radius, look.tunic, C.skin, look.hair, {
       ...look.hero, flash: P.flash, belt: look.belt, armR: 4 + 9 * punch, armL: 4,
       item: r => {
+        if (w.throw) {   // pila: speer in de hand, achteruit als hij werpt
+          const back = P.swing > 0 ? 6 * Math.sin(P.swing / w.swing * Math.PI) : 0;
+          ctx.strokeStyle = EDGE; ctx.lineWidth = 3.2; ctx.beginPath(); ctx.moveTo(-6 - back, 5); ctx.lineTo(18 - back, 5); ctx.stroke();
+          ctx.strokeStyle = '#8a5a32'; ctx.lineWidth = 1.9; ctx.beginPath(); ctx.moveTo(-6 - back, 5); ctx.lineTo(18 - back, 5); ctx.stroke();
+          ctx.fillStyle = C.iron; ctx.beginPath(); ctx.moveTo(24 - back, 5); ctx.lineTo(17 - back, 2.5); ctx.lineTo(17 - back, 7.5); ctx.fill();
+          return;
+        }
         const bx = r + 3, ang = 1.1;
         ctx.strokeStyle = w === WEAPONS.composite ? '#2a1a12' : '#5a3a26'; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
         ctx.beginPath(); ctx.arc(bx - 6, 0, 9, -ang, ang); ctx.stroke();
@@ -2553,7 +2746,34 @@ function drawDimaHelmet(r, fl, champ) {
   ctx.lineWidth = 1.4; ctx.strokeStyle = 'rgba(30,15,8,.75)';
 }
 // Paard van bovenaf: lijf, nek en kop naar voren, staart; galop = de pootjes bewegen. deco: rood dekkleed en pluim.
+// Paard: het getekende plaatje (assets/horse.svg, van bovenaf, kop naar rechts) met een donkere rand (EDGE) zoals de rest,
+// getint naar de kleur van het paard. Eén keer per kleur klaargezet (horseSprite). Poten en schaduw blijven getekend (galop).
+const HORSE_IMG = new Image(); HORSE_IMG.src = 'assets/horse.svg';
+const horseCache = {};
+function horseSprite(color, fl) {
+  const key = fl ? 'flash' : color; if (horseCache[key]) return horseCache[key];
+  if (!HORSE_IMG.complete || !HORSE_IMG.naturalWidth) return null;
+  const R = 4, w = 54, h = 16, pad = 2, W2 = w * R, H2 = h * R;
+  const layer = paint => { const c = document.createElement('canvas'); c.width = W2; c.height = H2; const g = c.getContext('2d'); g.drawImage(HORSE_IMG, 0, 0, W2, H2); paint && paint(g); return c; };
+  const edge = layer(g => { g.globalCompositeOperation = 'source-in'; g.fillStyle = 'rgba(30,15,8,.92)'; g.fillRect(0, 0, W2, H2); });
+  const body = layer(g => { g.globalCompositeOperation = 'source-atop'; if (fl) { g.fillStyle = '#fff'; g.fillRect(0, 0, W2, H2); } else if (color) { g.globalAlpha = .45; g.fillStyle = color; g.fillRect(0, 0, W2, H2); } });
+  const c = document.createElement('canvas'); c.width = (w + pad * 2) * R; c.height = (h + pad * 2) * R; const g = c.getContext('2d');
+  for (let i = 0; i < 12; i++) { const a = i / 12 * TAU2; g.drawImage(edge, (pad + Math.cos(a) * 1.1) * R, (pad + Math.sin(a) * 1.1) * R); }   // dikke rand
+  g.drawImage(body, pad * R, pad * R);
+  return horseCache[key] = c;
+}
 function drawHorse(x, y, face, color, deco, gallop, fl, scale = 1) {
+  const spr = horseSprite(color, fl);
+  if (spr) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(face); ctx.scale(scale, scale);
+    ctx.fillStyle = 'rgba(40,20,8,.28)'; ctx.beginPath(); ctx.ellipse(3, 4, 22, 9, 0, 0, TAU2); ctx.fill();
+    const g = Math.sin(gallop) * 3;
+    ctx.fillStyle = fl ? '#fff' : mix(color, '#000000', .3); ctx.strokeStyle = EDGE; ctx.lineWidth = 1.2;
+    for (const [px, py, k] of [[10, -6, 1], [10, 6, -1], [-10, -6, -1], [-10, 6, 1]]) { ctx.beginPath(); ctx.ellipse(px + g * k, py * 1.15, 3.6, 2.2, 0, 0, TAU2); ctx.fill(); ctx.stroke(); }   // poten
+    ctx.drawImage(spr, -29, -10, 58, 20);   // 54 × 16 plus rand
+    ctx.restore();
+    return;
+  }
   ctx.save(); ctx.translate(x, y); ctx.rotate(face); ctx.scale(scale, scale);
   ctx.fillStyle = 'rgba(40,20,8,.28)'; ctx.beginPath(); ctx.ellipse(3, 4, 20, 9, 0, 0, TAU2); ctx.fill();
   ctx.strokeStyle = 'rgba(30,15,8,.75)'; ctx.lineWidth = 1.4;
@@ -2639,7 +2859,7 @@ function drawJavs() {
 // Gevallen paarden en kapotte wagens blijven liggen.
 function drawWrecks() {
   for (const w of S.wrecks) {
-    ctx.save(); ctx.globalAlpha = .85;
+    ctx.save();
     if (w.kind === 'horse') { drawHorse(w.x, w.y, w.face + .4, mix(w.color, '#6b5a4a', .3), w.deco, 0, false); }
     else {
       for (let i = 0; i < w.horses; i++) drawHorse(w.x + Math.cos(w.face) * 22 + i * 10, w.y + Math.sin(w.face) * 22 + i * 6, w.face + .5 + i * .4, mix(w.color, '#6b5a4a', .3), false, 0, false, .8);
@@ -2651,6 +2871,17 @@ function drawWrecks() {
   }
 }
 // Rode pijl voor een charge (leeuw, secutor): de richting ligt vast.
+// Leeuw: zijn sprong gaat zigzag. zigAngle = richting na t seconden springen; drawZigzag tekent de hele baan vooraf.
+function zigAngle(f, t) { const J = f.d.pounce, seg = Math.min(J.n - 1, Math.floor(t / (J.time / J.n))); return f.aim + (seg % 2 ? -1 : 1) * J.ang * (f.zig || 1); }
+function drawZigzag(f, wind) {
+  const J = f.d.pounce, step = J.time / J.n; let x = f.x, y = f.y, a = f.aim;
+  ctx.save(); ctx.strokeStyle = `rgba(212,70,59,${.2 + .6 * wind})`; ctx.lineWidth = 3 + 2 * wind; ctx.setLineDash([8, 6]); ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo(x, y);
+  for (let i = 0; i < J.n; i++) { a = zigAngle(f, (i + .5) * step); x += Math.cos(a) * J.speed * step; y += Math.sin(a) * J.speed * step; ctx.lineTo(x, y); }
+  ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = `rgba(212,70,59,${.2 + .6 * wind})`; ctx.translate(x, y); ctx.rotate(a); ctx.beginPath(); ctx.moveTo(10, 0); ctx.lineTo(-4, -8); ctx.lineTo(-4, 8); ctx.fill();
+  ctx.restore();
+}
 function drawChargeArrow(f, len, wind) {
   const r = f.d.radius;
   ctx.save(); ctx.translate(f.x, f.y); ctx.rotate(f.aim);
@@ -2677,32 +2908,72 @@ function drawOffscreen(cw, ch, scale) {
   for (const h of S.hatches || []) if (h.state === 'warn') mark(h.fx * W.rx, h.fy * W.ry, C.blood);
 }
 // Luiken: houten luik in het zand. Schudt met een rode cirkel als er iets uit komt; open = donker gat met het luik opzij.
+// Luiken: een stenen rand in het zand met twee houten deuren (planken, ijzeren banden met klinknagels, een ring).
+// Waarschuwing: rode ring, de deuren rammelen, stof, en in de kier gloeien twee ogen. Open: de deuren klappen opzij
+// en je kijkt in een donkere put met een houten helling; daarna gaan ze weer dicht.
 function drawHatches(now) {
   for (const h of S.hatches || []) {
     const x = h.fx * W.rx, y = h.fy * W.ry, s = HATCH.size;
     ctx.save(); ctx.translate(x, y);
-    if (h.state === 'warn') {
-      const k = 1 - h.t / HATCH.warn;
-      ctx.fillStyle = `rgba(212,70,59,${.1 + .2 * k})`; ctx.strokeStyle = `rgba(212,70,59,${.45 + .45 * k})`; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(0, 0, s + 8 + 3 * Math.sin(now / 90), 0, TAU2); ctx.fill(); ctx.stroke();
-      ctx.translate((Math.random() - .5) * 2.4 * k, (Math.random() - .5) * 2.4 * k);
+    const warn = h.state === 'warn', open = h.state === 'open', k = warn ? 1 - h.t / HATCH.warn : 0;
+    if (warn) {   // rode ring: gevaar
+      ctx.fillStyle = `rgba(212,70,59,${.08 + .18 * k})`; ctx.strokeStyle = `rgba(212,70,59,${.45 + .45 * k})`; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, 0, s + 10 + 3 * Math.sin(now / 90), 0, TAU2); ctx.fill(); ctx.stroke();
     }
-    ctx.fillStyle = 'rgba(40,20,8,.25)'; ctx.beginPath(); ctx.roundRect(-s + 2, -s + 3, s * 2, s * 2, 3); ctx.fill();
-    ctx.strokeStyle = EDGE; ctx.lineWidth = 1.4;
-    if (h.state === 'open') {   // gat, luik klapt naar achteren
-      ctx.fillStyle = '#2a1a12'; ctx.beginPath(); ctx.roundRect(-s, -s, s * 2, s * 2, 3); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#7a5232'; ctx.beginPath(); ctx.roundRect(-s, -s * 2.1, s * 2, s * 1.05, 2); ctx.fill(); ctx.stroke();
+    // stenen rand, iets verzonken
+    ctx.fillStyle = 'rgba(40,20,8,.22)'; ctx.beginPath(); ctx.roundRect(-s - 3, -s - 1, (s + 3) * 2, (s + 3) * 2, 4); ctx.fill();
+    ctx.fillStyle = '#b9a283'; ctx.strokeStyle = EDGE; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.roundRect(-s - 3, -s - 3, (s + 3) * 2, (s + 3) * 2, 4); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = 'rgba(30,15,8,.3)'; ctx.lineWidth = .8;
+    for (const [x1, y1, x2, y2] of [[-s - 3, -s * .3, -s, -s * .3], [s, s * .4, s + 3, s * .4], [-s * .4, s, -s * .4, s + 3], [s * .3, -s - 3, s * .3, -s]]) { ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); }   // voegen
+    // put
+    const g = ctx.createRadialGradient(0, 2, 2, 0, 0, s * 1.3); g.addColorStop(0, '#0d0705'); g.addColorStop(1, '#3a2416');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.rect(-s, -s, s * 2, s * 2); ctx.fill();
+    const leaf = (side, swing) => {   // één deur: side -1 links, 1 rechts; swing 0 dicht .. 1 open (om het scharnier aan de buitenkant omgeklapt)
+      const hinge = side * (s + 1.5), flip = 1 - 2 * swing, under = flip < 0, x0 = side < 0 ? -s : 0;
+      ctx.save(); ctx.translate(hinge, 0); ctx.scale(flip || .001, 1); ctx.translate(-hinge, 0);
+      ctx.fillStyle = under ? '#5e3e24' : '#8a6440'; ctx.strokeStyle = EDGE; ctx.lineWidth = 1.2 / Math.max(.3, Math.abs(flip));
+      ctx.beginPath(); ctx.rect(x0, -s, s, s * 2); ctx.fill(); ctx.stroke();
+      ctx.lineWidth = .8 / Math.max(.3, Math.abs(flip));
+      ctx.strokeStyle = 'rgba(30,15,8,.35)';
+      for (const f of [.33, .66]) { ctx.beginPath(); ctx.moveTo(x0 + s * f, -s); ctx.lineTo(x0 + s * f, s); ctx.stroke(); }   // planken
+      if (under) {   // onderkant: een schoor (Z) van balken
+        ctx.strokeStyle = '#3e2816'; ctx.lineWidth = 2.4 / Math.max(.3, Math.abs(flip));
+        ctx.beginPath(); ctx.moveTo(x0 + 1.5, -s * .7); ctx.lineTo(x0 + s - 1.5, -s * .7); ctx.lineTo(x0 + 1.5, s * .7); ctx.lineTo(x0 + s - 1.5, s * .7); ctx.stroke();
+      } else {
+        ctx.strokeStyle = 'rgba(255,235,200,.12)'; ctx.beginPath(); ctx.moveTo(x0 + 1.5, -s + 2); ctx.lineTo(x0 + 1.5, s - 2); ctx.stroke();   // licht op de rand
+        for (const by of [-s * .55, s * .55]) {   // ijzeren banden met klinknagels
+          ctx.fillStyle = '#4a4248'; ctx.fillRect(x0, by - 1.6, s, 3.2);
+          ctx.fillStyle = '#9a9298'; for (const bx of [x0 + 2, x0 + s - 2]) { ctx.beginPath(); ctx.arc(bx, by, .9, 0, TAU2); ctx.fill(); }
+        }
+      }
+      ctx.restore();
+    };
+    if (open) {
+      const sw = Math.min(1, (HATCH.open - h.t) / .25), cl = Math.min(1, h.t / .25), swing = Math.min(sw, cl);
+      // helling naar beneden
+      ctx.strokeStyle = 'rgba(140,100,60,.5)'; ctx.lineWidth = 1;
+      for (let i = 1; i <= 4; i++) { const yy = -s + i * s * .4; ctx.beginPath(); ctx.moveTo(-s * .55, yy); ctx.lineTo(s * .55, yy); ctx.stroke(); }
+      leaf(-1, swing); leaf(1, swing);
     } else {
-      ctx.fillStyle = '#8a6440'; ctx.beginPath(); ctx.roundRect(-s, -s, s * 2, s * 2, 3); ctx.fill(); ctx.stroke();
-      ctx.strokeStyle = 'rgba(30,15,8,.45)'; ctx.lineWidth = 1;
-      for (const k of [-.33, .33]) { ctx.beginPath(); ctx.moveTo(-s, k * s * 2 / 1.33); ctx.lineTo(s, k * s * 2 / 1.33); ctx.stroke(); }   // planken
-      ctx.fillStyle = C.iron; for (const sx of [-1, 1]) { ctx.beginPath(); ctx.arc(sx * s * .6, 0, 1.3, 0, TAU2); ctx.fill(); }   // ijzeren ring/spijkers
+      const r = warn ? k : 0, j = () => (Math.random() - .5) * 2.4 * r;
+      ctx.save(); ctx.translate(j(), j()); leaf(-1, 0); ctx.restore();
+      ctx.save(); ctx.translate(j(), j()); leaf(1, 0); ctx.restore();
+      if (warn) {   // kier met gloeiende ogen
+        const gap = .8 + 1.5 * k;
+        ctx.fillStyle = '#0d0705'; ctx.fillRect(-gap / 2, -s, gap, s * 2);
+        ctx.fillStyle = `rgba(240,200,80,${.4 + .6 * k})`; for (const ey of [-2.2, 2.2]) { ctx.beginPath(); ctx.arc(0, ey - 3, .9 + .5 * k, 0, TAU2); ctx.fill(); }
+        if (Math.random() < .25) S.dust.push({ x: x + (Math.random() - .5) * s * 2.4, y: y + (Math.random() - .5) * s * 2.4, t: .5 });
+      } else {   // ijzeren ring in het midden
+        ctx.strokeStyle = '#4a4248'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(0, 0, 2.6, 0, TAU2); ctx.stroke();
+        ctx.strokeStyle = 'rgba(30,15,8,.55)'; ctx.lineWidth = .8; ctx.beginPath(); ctx.moveTo(0, -s); ctx.lineTo(0, s); ctx.stroke();   // naad
+      }
     }
     ctx.restore();
   }
 }
-function drawNets(now) {
+function drawNets(now, layer) {
   for (const n of S.nets) {
+    if (layer && (layer === 'ground') !== (n.state === 'ground')) continue;
     let x = n.x, y = n.y, r = NET.radius, a = 1;
     if (n.state === 'fly') {
       const k = n.t / n.T;
@@ -2890,7 +3161,7 @@ function drawLion(f, wind, now) {
     const k = 1 - f.roared / .5;
     ctx.strokeStyle = `rgba(245,234,214,${.6 * (1 - k)})`; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(f.x, f.y, d.roar.radius * (.3 + .7 * k), 0, TAU2); ctx.stroke();
   }
-  if (f.state === 'windup') drawChargeArrow(f, d.pounce.speed * d.pounce.time, 1 - f.t / d.windup);
+  if (f.state === 'windup') drawZigzag(f, 1 - f.t / d.windup);
   drawCat(f, wind, { body: d.tunic, head: '#d8a45a', tail: '#c08a48', tuft: '#5a3416', mane: '#7a4a1e', muzzle: '#ecd6ae', roar: f.state === 'roar' ? 1 + Math.sin(now / 60) * .3 : 0 }, now);
 }
 // Rode waaier voor een brede klap (beer, slurf van de olifant).
@@ -2904,6 +3175,14 @@ function drawBear(f, wind, now) {
   const d = f.d, r = d.radius, fl = f.flash > 0, dead = f.state === 'dead', up = f.state === 'windup', wf = c => fl ? '#fff' : c;
   const [ph, amt] = gait(f, r * .9);
   if (up) drawFan(f, d.reach + r + d.lunge + PLAYER.radius, d.swipe.arc, wind);
+  if (f.state === 'swipes') drawFan(f, d.reach + r + d.lunge + PLAYER.radius, d.swipe.arc, .6);   // zolang hij haalt: gevaar
+  if (f.clawT > 0 && !dead) {   // klauwhaal: drie krassen aan één kant
+    f.clawT -= 1 / 60; const k = 1 - f.clawT / .16, R = r + d.reach * .8, a0 = f.face + f.clawSide * d.swipe.arc * (1 - 2 * k);
+    ctx.save(); ctx.strokeStyle = `rgba(255,245,225,${.9 * (1 - k * .6)})`; ctx.lineWidth = 2; ctx.lineCap = 'round';
+    for (let i = -1; i <= 1; i++) { ctx.beginPath(); ctx.arc(f.x, f.y, R + i * 4, a0 - .35 * f.clawSide, a0, f.clawSide < 0); ctx.stroke(); }
+    ctx.restore();
+  }
+  if (f.state === 'chargeAim') drawChargeArrow(f, d.charge.speed * d.charge.time, 1 - f.t / d.charge.windup);   // stormloop: rode pijl
   ctx.save(); ctx.translate(f.x, f.y);
   ctx.fillStyle = 'rgba(40,20,8,.28)'; ctx.beginPath(); ctx.ellipse(3, 4, r * 1.3, r * .95, f.face, 0, TAU2); ctx.fill();
   ctx.rotate(f.face); const sc = up ? 1 + .15 * wind : 1; ctx.scale(sc, sc);
@@ -3124,7 +3403,8 @@ function loop(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   requestAnimationFrame(loop);
   // BOT_TICK: de speler-bot speelt mee (balance.js, BALANCE.watch): hij stuurt en roept zelf update aan, ook versneld.
-  try { if (typeof PAD !== 'undefined') PAD.poll(); if (!S.paused) { if (window.BOT_TICK) BOT_TICK(dt); else update(dt); } draw(now); placeHint(); } catch (err) { console.error(err); }   // PAD: controller (pad.js)
+  // REC_TICK: jouw spel opnemen voor 'Fit bot to me' (balance.js).
+  try { if (typeof PAD !== 'undefined') PAD.poll(); if (!S.paused) { if (window.BOT_TICK) BOT_TICK(dt); else { update(dt); if (window.REC_TICK) REC_TICK(dt); } } draw(now); placeHint(); } catch (err) { console.error(err); }   // PAD: controller (pad.js)
 }
 
 /* ---------- Interface ---------- */
@@ -3139,7 +3419,7 @@ function updateUI() {
   for (const slot of ['melee', 'ranged']) {   // vakken in de wastablet: icoon van het wapen, en bij de boog hoeveel pijlen
     const b = $('slot_' + slot), key = S[slot], ico = b.querySelector('.slot-ico');
     if (ico.dataset.key !== (key || '') && typeof SHOPART !== 'undefined') { ico.dataset.key = key || ''; ico.innerHTML = key ? SHOPART.icon(key) : ''; }   // shops.js laadt na dit bestand
-    b.querySelector('span').textContent = key && slot === 'ranged' ? `${S.ammo}/${me.ammoMax}` : '';
+    b.querySelector('span').textContent = key && slot === 'ranged' ? (WEAPONS[key].throw ? `${S.pila ?? 0}/${WEAPONS[key].ammo}` : `${S.ammo}/${me.ammoMax}`) : '';
     b.title = `${key ? WEAPONS[key].name : slot === 'ranged' ? 'No bow' : ''} (key ${slot === 'melee' ? 1 : 2})`;
     b.disabled = !key; b.classList.toggle('on', S.active === slot && !S.switching); b.classList.toggle('to', S.switching > 0 && S.switchTo === slot);
   }
@@ -3158,6 +3438,7 @@ function openResult() {
   S.paused = true; keys.clear(); steer.down = false;
   const won = S.over === 'won', def = fightDef();
   if (!won && def.kind === 'tournament') { openMercy(); return; }
+  if (!won) { openMissio(); return; }
   $('resultEyebrow').textContent = fightTitle();
   $('resultTitle').textContent = won ? 'Victory' : 'Defeat';
   const total = S.orbs.length;
@@ -3166,7 +3447,7 @@ function openResult() {
       + (S.levelUps ? `Level ${toRoman(levelOf(S.xp))}: you have ${S.points} ${S.points === 1 ? 'point' : 'points'} to spend.` : `${LEVELS[levelOf(S.xp) - 1] - S.xp} XP to the next level.`)
       + (def.kind === 'tournament' ? ` You survived all ${toRoman(def.rounds.length)} rounds of the tournament.` : '')
     : 'The crowd jeers. You may try again. The XP from this fight is lost; your stats stay as they were.';
-  $('resultMoney').textContent = won ? `+${S.delta} d` : S.delta ? `−${-S.delta} d` : '';
+  $('resultMoney').textContent = won ? `+${S.delta} denarii` : S.delta ? `−${-S.delta} denarii` : '';
   $('resultMoney').classList.toggle('loss', !won);
   $('resultBtn').textContent = 'Continue';
   $('result').hidden = false; $('resultBtn').focus();
@@ -3178,6 +3459,29 @@ function toTown() { if (S.points) openStats('toTown'); else openTown(); }
 
 /* ---------- Caesars duim (toernooi verloren) ---------- */
 let mercyTimers = [];
+// Verloren gewoon gevecht: duim omhoog = je houdt de XP uit dit gevecht, duim omlaag = die vervalt. Daarna altijd naar de stad.
+function openMissio() {
+  const favor = S.poolHp ? Math.min(1, S.dealt / S.poolHp) : 0, chance = missioChance(), ok = Math.random() < chance;
+  if (!ok) { S.xp = S.xpStart; S.points = S.pointsStart; updateUI(); }
+  const d = $('judgeDetail'), b = $('judgeBtn');
+  d.hidden = true; d.innerHTML = `<dt>Fight</dt><dd>${fightTitle()}</dd>
+    <dt>Damage dealt</dt><dd>${fmt(S.dealt)} of ${S.poolHp} (${Math.round(favor * 100)}%)</dd>
+    <dt>Favor of the crowd</dt><dd>${Math.round(chance * 100)}%</dd>
+    <dt>Verdict</dt><dd class="${ok ? 'good' : 'bad'}">${ok ? 'Missio! You fought well: you keep the XP from this fight.' : 'The crowd is not impressed: the XP from this fight is lost.'}</dd>`;
+  b.textContent = 'Continue'; b.dataset.ok = '1';
+  b.hidden = false; b.style.visibility = 'hidden';
+  $('judgeTitle').textContent = '';
+  $('judge').hidden = false;
+  judgeStart();
+  mercyTimers.forEach(clearTimeout);
+  mercyTimers = [
+    setTimeout(() => { judgeVerdict(ok); ok ? SFX.cheer(1) : SFX.boo(1); }, JUDGE.think),
+    setTimeout(() => {
+      for (const el of [d, b]) { el.style.visibility = ''; el.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'ease-out' }); }
+      b.focus();
+    }, JUDGE.think + JUDGE.detail)
+  ];
+}
 function openMercy() {
   const def = fightDef(), favor = S.poolHp ? Math.min(1, S.dealt / S.poolHp) : 0;
   const chance = Math.min(TOURNAMENT.mercyMax, TOURNAMENT.mercyBase + TOURNAMENT.mercyFavor * favor);
@@ -3370,7 +3674,7 @@ addEventListener('keydown', ev => {
   if (k === '1') { switchTo('melee'); return; }
   if (k === '2') { switchTo('ranged'); return; }
   if (k === ' ') { tryRoll(); ev.preventDefault(); return; }
-  if (k === 'e') { throwPlayerNet(); return; }   // net (jacht)
+  if (k === 'e') { useE(); return; }   // oprapen (pijl, speer, net) of je eigen net gooien (jacht)
   if (k === 'j') { P.atkBuf = ATTACK.buffer; P.atkMouse = false; ev.preventDefault(); return; }   // slaan
   if (k === 'k' || k === 'Shift') { if (!ev.repeat) P.guardPress = true; keys.add(k); ev.preventDefault(); return; }   // blokken
   if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','a','d','w','s'].includes(k)) {
@@ -3379,7 +3683,7 @@ addEventListener('keydown', ev => {
   }
 });
 addEventListener('keyup', ev => keys.delete(ev.key.length === 1 ? ev.key.toLowerCase() : ev.key));
-addEventListener('blur', () => { keys.clear(); steer.block = false; if (inFight()) pause(); });   // ander venster: vanzelf pauze
+addEventListener('blur', () => { keys.clear(); steer.block = false; if (inFight() && !window.BOT_TICK) pause(); });   // ander venster: vanzelf pauze (niet als de bot speelt: dan kijk je mee)
 new ResizeObserver(() => fitWorld(false)).observe(stage);
 
 startFight();

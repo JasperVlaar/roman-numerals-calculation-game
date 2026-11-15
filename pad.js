@@ -78,7 +78,7 @@ const PAD = (() => {
       if (down(BTN.lt) || down(BTN.lb)) P.guardPress = true;
       if (down(BTN.rt) || down(BTN.x)) { P.atkBuf = ATTACK.buffer; P.atkMouse = false; }
       if (down(BTN.a)) tryRoll();
-      if (down(BTN.b)) throwPlayerNet();
+      if (down(BTN.b)) (typeof useE === 'function' ? useE : throwPlayerNet)();   // oprapen of net gooien
       if (down(BTN.y)) switchTo(S.active === 'melee' ? 'ranged' : 'melee');
       if (down(BTN.start)) key('Escape');
       if (down(BTN.back)) $('mute').click();
@@ -149,8 +149,8 @@ const PAD = (() => {
   // Icoon voor een handeling (uitleg in beeld): controller als die in gebruik is, anders toetsenbord en muis.
   const KB = ROOT + 'Keyboard & Mouse/Vector/';
   const KBMAP = { move: ['keyboard_w', 'keyboard_a', 'keyboard_s', 'keyboard_d'], aim: ['mouse_move'], attack: ['mouse_left'], block: ['mouse_right'],
-                  switch1: ['keyboard_1'], switch2: ['keyboard_2'], net: ['keyboard_e'] };
-  const PADMAP = { move: ['ls'], aim: ['rs'], attack: ['rt'], block: ['lt'], switch1: ['y'], switch2: ['y'], net: ['b'] };
+                  switch1: ['keyboard_1'], switch2: ['keyboard_2'], net: ['keyboard_e'], pickup: ['keyboard_e'] };
+  const PADMAP = { move: ['ls'], aim: ['rs'], attack: ['rt'], block: ['lt'], switch1: ['y'], switch2: ['y'], net: ['b'], pickup: ['b'] };
   const img = (src, alt) => `<img src="${encodeURI(src).replace(/&/g, '%26')}" alt="${alt}">`;
   function icon(action) {
     if (st.active) { const set = SETS[st.type || 'xbox']; return (PADMAP[action] || []).map(k => img(ROOT + set.dir + '/Vector/' + set[k] + '.svg', k)).join(''); }
