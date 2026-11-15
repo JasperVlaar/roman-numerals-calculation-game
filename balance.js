@@ -100,7 +100,7 @@ const BALANCE = (() => {
       if (!((mem.seen.get(f) || 0) >= sk.react) || gapTo(f) > reachOf(f) + 15) continue;
       let plan = mem.plan.get(f);
       if (!plan) {
-        const heavy = (f.d.knock || 0) >= BLOCK.heavy || f.d.heavy, ranged = !!f.d.ranged;
+        const heavy = (f.d.knock || 0) >= BLOCK.heavy || f.d.heavy || isCharge(f) || f.d.animal && (f.state === 'chargeAim' || f.state === 'aim' || f.state === 'windup' && (f.d.dash || f.d.pounce)), ranged = !!f.d.ranged;   // charges van dieren: niet blokken
         const r = Math.random();
         if (me.shield && !heavy && !f.d.hook && r < sk.block) plan = 'block';
         else if (!me.shield && me.canParry && !heavy && !ranged && r < sk.parry) plan = 'parry';
@@ -200,6 +200,9 @@ const BALANCE = (() => {
       if (mem.mimV && Math.hypot(mem.mimV[0], mem.mimV[1]) > .15) { goal = [P.x + mem.mimV[0] * 60, P.y + mem.mimV[1] * 60]; why = 'mimic'; }
     }
     if (dodge) { goal = inside(P.x + dodge[0] * 70, P.y + dodge[1] * 70); why = 'dodge'; }
+    // Midden houden: alles wat hij doet (rondjes, wegstappen, ontwijken, aanlopen) blijft binnen de cirkel, zoals een speler die
+    // het doel snapt; staat hij erbuiten (weggeduwd), dan loopt hij terug.
+    if (g.kind === 'hold' && why !== 'bread') { const R = (g.radius || 34) * .75; if (!goal) { goal = [P.x, P.y]; why = why || 'hold'; } const d = Math.hypot(goal[0], goal[1]); if (d > R) goal = [goal[0] / d * R, goal[1] / d * R]; }
     // 5) Bewegen (zoals met de muis naar een punt lopen), richten en slaan
     if (goal) { const [gx, gy] = inside(goal[0], goal[1]); steer.active = true; steer.down = true; steer.x = gx; steer.y = gy; }
     else { steer.active = false; steer.down = false; }
@@ -452,6 +455,7 @@ const BALANCE = (() => {
         idbAdd('samples', { label: live.label, X: live.X, Y: live.Y });
       }
       saveRec(); if (document.getElementById('devRecNote')) render();
+      clearTimeout(FOLDER.timer); FOLDER.timer = setTimeout(() => saveToFolder(false), 800);   // na elk gevecht ook naar de map
     }
     if (Math.random() < dt / 10) saveRec();
   };
@@ -494,7 +498,8 @@ const BALANCE = (() => {
     const el = document.getElementById('devRecNote'); if (!el) return;
     const f = fit(), b = document.getElementById('devRec'); if (b) b.textContent = on ? '■ Stop recording' : '● Record my play';
     el.innerHTML = `${on ? '<b>Recording.</b> ' : ''}${f.n} attacks on you recorded (${f.hitPct ?? '–'}% hit), ${data.retreats.length} strikes, ${data.fights.length} fights.`
-      + (f.why.length ? '<br>' + f.why.join('<br>') : '') + extra;
+      + (f.why.length ? '<br>' + f.why.join('<br>') : '')
+      + (FOLDER.need ? '<br><b>Not saved to your folder:</b> click “Save to folder” to allow it again.' : FOLDER.last ? `<br>Saved to ${FOLDER.name || 'folder'}/${FOLDER.dir}/${FOLDER.file} at ${new Date(FOLDER.last).toTimeString().slice(0, 5)}.` : '') + extra;
   }
   function applyFit() {
     const f = fit();
@@ -524,7 +529,47 @@ const BALANCE = (() => {
     };
     next();
   }
+  // ---------- Opname naar een map op je pc ----------
+  // 'Save to folder': kies één keer een map (bijv. de map van het spel); daarna schrijft het spel na elk opgenomen gevecht
+  // recordings/pugnate-rec.json in die map: de cijfers, de paden en momenten, en de schuifjes van de bot. Zo raak je niets
+  // kwijt (browser wissen, andere browser) en kan Claude er ook bij. 'Load file' zet zo'n bestand terug in de browser.
+  // Na herladen vraagt Chrome bij de eerstvolgende 'Save to folder' opnieuw om toestemming (een klik).
+  const FOLDER = { timer: 0, last: 0, need: false, file: 'pugnate-rec.json', dir: 'recordings' };
+  const hOpen = () => new Promise((res, rej) => { const r = indexedDB.open('pugnate-files', 1); r.onupgradeneeded = () => r.result.createObjectStore('h'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  const hGet = () => hOpen().then(db => new Promise(res => { const q = db.transaction('h').objectStore('h').get('dir'); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); })).catch(() => null);
+  const hSet = v => hOpen().then(db => new Promise(res => { const tx = db.transaction('h', 'readwrite'); tx.objectStore('h').put(v, 'dir'); tx.oncomplete = () => res(true); tx.onerror = () => res(false); })).catch(() => false);
+  async function exportObj() { return { v: 1, saved: new Date().toISOString(), rec: data, skill: { ...SKILL }, level: LEVEL, paths: await idbAll('paths'), samples: await idbAll('samples') }; }
+  async function saveToFolder(ask) {
+    try {
+      let dir = await hGet();
+      if (!dir && ask) { if (!window.showDirectoryPicker) { download(); return false; } dir = await showDirectoryPicker({ id: 'pugnate-rec', mode: 'readwrite' }); await hSet(dir); }
+      if (!dir) return false;
+      let p = await dir.queryPermission({ mode: 'readwrite' }); if (p !== 'granted' && ask) p = await dir.requestPermission({ mode: 'readwrite' });
+      if (p !== 'granted') { FOLDER.need = true; render(); return false; }
+      const sub = await dir.getDirectoryHandle(FOLDER.dir, { create: true }), fh = await sub.getFileHandle(FOLDER.file, { create: true }), w = await fh.createWritable();
+      await w.write(JSON.stringify(await exportObj())); await w.close();
+      FOLDER.need = false; FOLDER.last = Date.now(); FOLDER.name = dir.name; render(); return true;
+    } catch (e) { if (ask) render('<br>Saving to folder failed: ' + e.message); return false; }
+  }
+  async function download() {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(await exportObj())], { type: 'application/json' }));
+    a.download = FOLDER.file; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  async function importObj(o) {
+    if (!o || !o.rec) throw new Error('not a Pugnate recording');
+    data = { ...blank(), ...o.rec }; data.move = { ...blankMove(), ...(o.rec.move || {}) }; saveRec(); await idbClear();
+    for (const p of o.paths || []) { const q = { ...p }; delete q.id; await idbAdd('paths', q); }
+    for (const s of o.samples || []) await idbAdd('samples', s);
+    if (o.skill) { Object.assign(SKILL, o.skill); try { localStorage.setItem('rn-bot-skill', JSON.stringify(SKILL)); } catch (e) {} }
+    const n = await loadSamples(); render(`<br>Loaded: ${data.fights.length} fights, ${n} moments.`); return n;
+  }
+  function loadFile() {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
+    inp.onchange = async () => { try { await importObj(JSON.parse(await inp.files[0].text())); } catch (e) { render('<br>Could not load: ' + e.message); } };
+    inp.click();
+  }
   const rec = {
+    save: () => saveToFolder(true), download, loadFile, import: importObj, export: exportObj,
     toggle() { on = !on; try { localStorage.setItem('rn-rec-on', on ? '1' : '0'); } catch (e) {} if (!on) saveRec(); badge(); render(); },
     fit: applyFit, compare, render, data: () => data,
     clear() { data = blank(); saveRec(); idbClear(); LEARN.X = []; LEARN.Y = []; LEARN.ready = false; LEARN.n = 0; render('<br>Recording cleared (also paths and moments).'); },

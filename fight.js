@@ -15,18 +15,20 @@ const C = {}; ['night','porphyry','bronze','sand','sand-2','ink','muted','blood'
 // Lage getallen, zoals een slaaf begint: 8 leven, 2 schade met je vuisten.
 // Balans 14-11 (speler-bot, balance.js): leven 8 → 10.
 const MOVE = { back: .25 };   // recht achteruit 75% snelheid, schuin achteruit daartussen, opzij en vooruit 100%
-const PLAYER = { hp: 10, speed: 85, radius: 10, accel: 12, invuln: .6, weapon: 'fists' };
+const PLAYER = { hp: 12, speed: 85, radius: 10, accel: 12, invuln: .6, weapon: 'fists' };
 // Stats: wat één punt doet. Raken en blokken zijn kansen; tegenstanders gebruiken dezelfde formules.
 const STATS = {
-  strength: { name: 'Strength', nl: 'Strength', desc: '+0.25 damage per hit' },
+  strength: { name: 'Strength', nl: 'Strength', desc: '+6% damage per hit' },
   agility:  { name: 'Agility',  nl: 'Agility', desc: '+3 move speed, and you shoot faster with a bow' },
   vitality: { name: 'Vitality', nl: 'Vitality', desc: '+1 health' },
-  haste:    { name: 'Attack speed', nl: 'Attack speed', desc: 'less time between two attacks' }
+  haste:    { name: 'Attack speed', nl: 'Attack speed', desc: '+6% attacks per second' }
 };
 // Attack en Defense (raak- en blokkans) staan voorlopig uit: elke klap binnen bereik raakt.
 // Terugzetten: hitBase .6 en blockBase .1, en de twee stats weer in STATS en S.stats.
-// haste = per punt Attack speed zoveel korter wachten tussen twee aanvallen (alle wapens), nooit korter dan hasteMin × de wachttijd van het wapen.
-const STAT_RULES = { haste: .06, hasteMin: .5, dmg: .25, speed: 3, shoot: .04, shootMin: .5, hitBase: 1, hit: .05, hitMax: 1, blockBase: 0, block: .06, blockMax: .75, hp: 1 };
+// Balans 15-11: kracht en aanvalssnelheid werken nu allebei in procenten en zonder plafond, zodat elk punt evenveel waard is:
+// dmg = per punt Strength zoveel × de schade van je wapen erbij; haste = per punt Attack speed zoveel × meer slagen per seconde
+// (wachttijd ÷ (1 + haste × punten)). Was: +0,25 schade per punt en −6% wachttijd tot een plafond van 50% (punten 9+ deden niets).
+const STAT_RULES = { haste: .06, hasteMin: .5, dmg: .06, speed: 3, shoot: .04, shootMin: .5, hitBase: 1, hit: .05, hitMax: 1, blockBase: 0, block: .06, blockMax: .75, hp: 1 };
 // Punten verdien je met XP: verslagen tegenstanders laten blauwwitte bolletjes vallen. Een niveau omhoog = POINTS.perLevel punten.
 const POINTS = { start: 0, perLevel: 2 };
 // XP-drempels (totaal) voor niveau II, III, IV, ... Gevecht I, II, III leveren 5, 10, 15 XP op.
@@ -46,22 +48,23 @@ const WEAPONS = {
   stick: { name: 'Staff', kind: 'stick', dmg: 2, reach: 21, cooldown: .9, swing: .22, knock: 85, price: 12, hit: 'sweep', arc: 1.6 },
   gladius: { name: 'Gladius', kind: 'sword', dmg: 5, reach: 19, cooldown: .8, swing: .2, knock: 60, price: 40, hit: 'sweep', arc: .52 },   // arc .52 = ca. 60° breed
   // Hasta: speer. Groot bereik en duwt ver, maar trager.
-  hasta: { name: 'Hasta', kind: 'spear', dmg: 6, reach: 22, cooldown: 1, swing: .26, knock: 120, price: 70, hit: 'pierce', width: 7 },
+  hasta: { name: 'Hasta', kind: 'spear', dmg: 7, reach: 22, cooldown: 1, swing: .26, knock: 120, price: 70, hit: 'pierce', width: 7 },
   // Bogen: J schiet op de dichtstbijzijnde tegenstander binnen range (of naar je muis). Staat er iemand tegen je aan, dan sla je met je vuisten.
   // Behendigheid: per punt STAT_RULES.shoot korter wachten tussen twee pijlen (hoogstens tot shootMin × cooldown). Niet samen met een schild.
-  bow: { name: 'Short bow', kind: 'bow', dmg: 2, range: 150, arrow: 300, reach: 0, cooldown: 1.2, swing: .25, knock: 20, price: 60 },
-  composite: { name: 'Composite bow', kind: 'bow', dmg: 3, range: 190, arrow: 340, reach: 0, cooldown: 1, swing: .25, knock: 30, price: 140 },
+  bow: { name: 'Short bow', kind: 'bow', dmg: 2, range: 150, arrow: 300, reach: 0, cooldown: 1.2, swing: .25, knock: 20, price: 35 },   // was 60
+  composite: { name: 'Composite bow', kind: 'bow', dmg: 3, range: 190, arrow: 340, reach: 0, cooldown: 1, swing: .25, knock: 30, price: 80 },   // was 140
   // Late wapens (after = pas te koop na zoveel gewonnen toernooien).
   // Sica: kort gebogen zwaard van de Thraciërs. Minder schade dan de gladius, maar veel sneller.
-  sica: { name: 'Sica', kind: 'sword', dmg: 4, reach: 17, cooldown: .6, swing: .16, knock: 30, price: 150, hit: 'sweep', arc: .6, after: 2 },
+  sica: { name: 'Sica', kind: 'sword', dmg: 5, reach: 17, cooldown: .55, swing: .16, knock: 30, price: 150, hit: 'sweep', arc: .6, after: 2 },
   // Spatha: lang zwaard van de ruiterij. Zwaar, lang bereik, brede zwaai.
   // Falx: gebogen zwaard met een brede zwaai (±70°): het wapen tegen groepen.
-  falx: { name: 'Falx', kind: 'sword', dmg: 5, reach: 21, cooldown: 1, swing: .26, knock: 70, price: 200, hit: 'sweep', arc: 1.2, after: 2 },
-  spatha: { name: 'Spatha', kind: 'sword', dmg: 7, reach: 23, cooldown: .95, swing: .24, knock: 90, price: 240, hit: 'sweep', arc: .75, after: 3 },
+  falx: { name: 'Falx', kind: 'sword', dmg: 7, reach: 21, cooldown: 1, swing: .26, knock: 70, price: 200, hit: 'sweep', arc: 1.2, after: 2 },
+  spatha: { name: 'Spatha', kind: 'sword', dmg: 10, reach: 23, cooldown: .95, swing: .24, knock: 90, price: 240, hit: 'sweep', arc: .75, after: 3 },
   // Scythische boog: ver, hard en snel.
-  // Pila: werpsperen als alternatief voor een boog (vak 2). ammo per gevecht, landen waar je mikt (tot range).
-  pila: { name: 'Pila (javelins)', kind: 'bow', throw: true, dmg: 5, range: 150, arrow: 260, reach: 0, cooldown: 1.1, swing: .3, knock: 60, price: 70, ammo: 3, after: 1 },
-  scythian: { name: 'Scythian bow', kind: 'bow', dmg: 4, range: 220, arrow: 380, reach: 0, cooldown: .9, swing: .25, knock: 40, price: 260, after: 3 }
+  // Pila: werpsperen als alternatief voor een boog (vak 2), landen waar je mikt (tot range). Verbruik: wat je gooit is op.
+  // De eerste keer koop je een bundel van JAV.pack (price), daarna vul je aan bij de pijlenmaker (JAV.price per stuk, tot JAV.max).
+  pila: { name: 'Pila (javelins)', kind: 'bow', throw: true, dmg: 5, range: 150, arrow: 260, reach: 0, cooldown: 1.1, swing: .3, knock: 60, price: 12, ammo: 3, after: 1 },
+  scythian: { name: 'Scythian bow', kind: 'bow', dmg: 4, range: 220, arrow: 380, reach: 0, cooldown: .9, swing: .25, knock: 40, price: 150, after: 3 }   // was 260
 };
 const isBow = k => !!k && WEAPONS[k].kind === 'bow';
 // Twee wapenvakken: melee (dichtbij) en ranged (boog). Wisselen met 1 en 2 duurt switchTime seconden;
@@ -78,9 +81,9 @@ const FOES = {
   // Voetvolk (noxii): veroordeelden die in groepen de arena in moesten. Zwak per stuk (leven 3 × foeHpMul(), schade 1,
   // altijd minstens 1 ook met harnas), een duidelijke aanloop, maar met velen. speedVar = loopsnelheid per stuk tussen
   // speed × [a, b], zodat een groep uiteenvalt in golfjes. swarm = telt mee voor 'drukte remt' (CROWDED).
-  noxius: { name: 'noxius', plural: 'noxii', hp: 3, dmg: 1, armor: 0, attack: 0, defense: 0, speed: 72, speedVar: [.82, 1.18], radius: 9, reach: 9, windup: .55, recover: .5, cooldown: 1.7, lunge: 8, swarm: true,
+  noxius: { name: 'noxius', plural: 'noxii', hp: 3, dmg: 1, armor: 0, attack: 0, defense: 0, speed: 72, speedVar: [.82, 1.18], radius: 9, reach: 9, windup: .65, recover: .5, cooldown: 2.4, lunge: 8, swarm: true,
             tunic: '#7d6e58', hair: 'hair-2', skin: 'skin-3' },
-  noxiusClub: { name: 'noxius with club', plural: 'noxii with clubs', hp: 4, dmg: 1, armor: 0, attack: 0, defense: 0, speed: 68, speedVar: [.85, 1.15], radius: 9, reach: 13, windup: .6, recover: .55, cooldown: 1.9, lunge: 9, knock: 80, weapon: 'stick', swarm: true,
+  noxiusClub: { name: 'noxius with club', plural: 'noxii with clubs', hp: 4, dmg: 1, armor: 0, attack: 0, defense: 0, speed: 68, speedVar: [.85, 1.15], radius: 9, reach: 13, windup: .7, recover: .55, cooldown: 2.6, lunge: 9, knock: 80, weapon: 'stick', swarm: true,
                 tunic: '#6e604c', hair: 'hair-1', skin: 'skin-2' },
   // Tiro: een nieuweling uit de gladiatorenschool, met slechte uitrusting (een leren kap, armor 1).
   // Vecht met een rudis, het houten oefenzwaard. Sneller en harder dan een slaaf, zet korter aan.
@@ -182,12 +185,12 @@ const FOES = {
   // Tijger: komt later binnen (door de poort) en springt op je af. Hij duikt eerst in elkaar en kijkt in een vaste
   // richting (rode pijl, windup seconden); dan stormt hij die kant op (dash), heel ver. Stap of rol opzij.
   // (14-11) korter wachten en stilstaan, sneller rennen, sprong 30% korter (380 × .35 = 133 i.p.v. 190), 1 s geluid bij de sprong.
-  tiger: { name: 'tiger', plural: 'tigers', hp: 26, dmg: 4, armor: 0, attack: 0, defense: 0, speed: 90, radius: 12, reach: 0, windup: .5, recover: .55, cooldown: .7, lunge: 0, knock: 160, animal: true,
+  tiger: { name: 'tiger', plural: 'tigers', hp: 26, dmg: 3, armor: 0, attack: 0, defense: 0, speed: 90, radius: 12, reach: 0, windup: .5, recover: .55, cooldown: .7, lunge: 0, knock: 160, animal: true,
           dash: { range: 140, speed: 380, time: .35 }, tunic: '#d9782e', hair: 'hair-2', skin: 'skin-2' },
   // Leeuw: sluipt in een cirkel om je heen (orbit). Brult af en toe (roar): een ring om hem heen; sta je erin, dan loop
   // je slow.time seconden half zo snel. Springt (pounce: rode pijl, kort) als je met een ander bezig bent, of na
   // pounce.cd seconden. De sprong is kort: rol erdoorheen of stap opzij.
-  lion: { name: 'lion', plural: 'lions', hp: 26, dmg: 5, armor: 0, attack: 0, defense: 0, speed: 66, radius: 13, reach: 0, windup: .5, recover: 1, cooldown: 1, lunge: 0, knock: 180, animal: true, ai: 'lion',
+  lion: { name: 'lion', plural: 'lions', hp: 26, dmg: 4, armor: 0, attack: 0, defense: 0, speed: 66, radius: 13, reach: 0, windup: .5, recover: 1, cooldown: 1, lunge: 0, knock: 180, animal: true, ai: 'lion',
           // pounce: zigzag (n stukken, steeds ang radialen links/rechts van de richting), van tevoren als rode zigzag te zien; korter wachten.
           orbit: 85, roar: { windup: .7, radius: 115, cd: 6 }, slow: { time: 1.2, mul: .5 }, pounce: { range: 210, speed: 380, time: .6, cd: 1.6, busy: .8, n: 4, ang: .85 },   // breder en verder (was 340 / .45 s / .55 rad)
           tunic: '#c9934a', hair: 'hair-2', skin: 'skin-2' },
@@ -195,7 +198,7 @@ const FOES = {
   // leven, dan bijten ze steeds door. En ze eten je XP-bolletjes op (smell = zo ver ruiken ze een bolletje) als ze kunnen.
   // Bestiarius: dierenvechter met een korte speer. In een escort-ronde moet jij hem in leven houden; de dieren jagen vooral op hem.
   // Hij blijft bij je in de buurt, deinst terug voor een dier dichter dan fear en prikt als er een binnen bereik komt.
-  bestiarius: { name: 'bestiarius', plural: 'bestiarii', hp: 22, dmg: 2, armor: 0, attack: 0, defense: 0, speed: 70, radius: 10, reach: 18, windup: .35, recover: .5, cooldown: 1.4, lunge: 8, weapon: 'javelin', ai: 'bestiarius',
+  bestiarius: { name: 'bestiarius', plural: 'bestiarii', hp: 60, dmg: 4, armor: 0, attack: 0, defense: 0, speed: 70, radius: 10, reach: 18, windup: .35, recover: .5, cooldown: 1.4, lunge: 8, weapon: 'javelin', ai: 'bestiarius',
            fear: 60, keep: 60, leash: 120, tunic: '#6d7a3a', belt: '#3b2a1e', hair: 'hair-1', skin: 'skin', cap: true, follow: true },
   hyena: { name: 'hyena', plural: 'hyenas', hp: 6, dmg: 1, armor: 0, attack: 0, defense: 0, speed: 96, radius: 9, reach: 8, windup: .22, recover: .25, cooldown: 1.1, lunge: 6, animal: true, ai: 'hyena',
            flee: .8, weak: .35, smell: 90, tunic: '#9a8460', hair: 'hair-2', skin: 'skin-2' },
@@ -241,46 +244,47 @@ const STAGES = [
       { foes: [['champion:hoplomachus', 1]], extra: { after: 8, foes: [['tiger', 1]] } }], reward: 120 } },
   // Blok 3: na toernooi II gaan de stallen open. De retiarius en de secutor komen erbij. Voetvolk 4–9, roedels van 6–8.
   { fights: [
-      { kind: 'normal', foes: [['retiarius', 1], ['noxius', 4], ['noxiusClub', 1]], waves: { every: 9, foes: [['noxius', 3]], max: 2 }, reward: 35 },
+      { kind: 'normal', foes: [['retiarius', 1], ['tiro', 1], ['noxius', 4], ['noxiusClub', 1]], waves: { every: 9, foes: [['noxius', 3]], max: 2 }, reward: 35 },
       { kind: 'normal', foes: [['champion:secutor', 1]], reward: 40 },   // duel (dimachaerus: in 7 s weg; kampioen-Thraciër: bijna niet te doen)
       // Overleven: een massa zwakke tegenstanders, te veel om op tijd allemaal te verslaan; ontwijken en overleven.
-      { kind: 'normal', foes: [['noxius', 16], ['noxiusClub', 4], ['hyena', 8]], goal: { kind: 'survive', time: 40 }, waves: { every: 6, foes: [['noxius', 6]], max: 5 },
+      { kind: 'normal', foes: [['noxius', 16], ['noxiusClub', 4], ['hyena', 8]], goal: { kind: 'survive', time: 30 }, waves: { every: 6, foes: [['noxius', 6]], max: 5 },
         hatches: [{ after: 10, foes: [['tiger', 1]] }, { after: 20, foes: [['hyena', 8]] }, { after: 28, foes: [['lion', 1]] }], reward: 45 },
       // Midden houden: veel drukker (4×), grotere cirkel.
-      { kind: 'normal', foes: [['murmillo', 2], ['noxius', 24], ['noxiusClub', 6]], goal: { kind: 'hold', time: 20 }, waves: { every: 8, foes: [['noxius', 6]], max: 3 },
+      { kind: 'normal', foes: [['murmillo', 2], ['noxius', 24], ['noxiusClub', 6]], goal: { kind: 'hold', time: 12 }, waves: { every: 8, foes: [['noxius', 6]], max: 3 },
         extra: { at: .4, foes: [['hyena', 8]] }, hatches: [{ after: 12, foes: [['hyena', 8]] }], reward: 55 },
       { kind: 'boss', foes: [['murmillo', 1], ['retiarius', 1]], extra: { at: .5, foes: [['secutor', 1], ['hoplomachus', 1], ['noxius', 4]] }, reward: 70 } ],
     tourney: { kind: 'tournament', rounds: [
       { foes: [['thraex', 1], ['noxius', 6]], waves: { every: 9, foes: [['noxius', 3]], max: 2 } },
       // Bestiarius beschermen: veel dieren kort na elkaar
-      { type: 'escort', foes: [['hyena', 8]], hatches: [{ after: 4, foes: [['hyena', 8]] }, { after: 8, foes: [['tiger', 1]] }, { after: 12, foes: [['hyena', 8]] },
-        { after: 16, foes: [['lion', 1]] }, { after: 20, foes: [['hyena', 6]] }] },
-      { foes: [['champion:secutor', 1], ['retiarius', 1]], extra: { after: 8, foes: [['lion', 1]] } }], reward: 200 } },   // was 2 leeuwen
+      { type: 'escort', foes: [['hyena', 8]], hatches: [{ after: 6, foes: [['hyena', 8]] }, { after: 14, foes: [['tiger', 1]] }, { after: 22, foes: [['hyena', 8]] },
+        { after: 30, foes: [['lion', 1]] }, { after: 38, foes: [['hyena', 6]] }] },   // zelfde dieren, meer tijd ertussen (was elke 4 s)
+      { foes: [['champion:secutor', 1], ['retiarius', 1]], extra: { after: 15, foes: [['lion', 1]] } }], reward: 200 } },   // was 2 leeuwen
   // Blok 4: de bereden vechters. Voetvolk 8–14, twee roedels van 8 tegelijk.
   { fights: [
-      { kind: 'normal', foes: [['eques', 1], ['noxius', 6], ['noxiusClub', 2]], waves: { every: 9, foes: [['noxius', 4]], max: 2 }, reward: 80 },
-      { kind: 'normal', foes: [['essedarius', 1]], reward: 90 },   // duel
-      { kind: 'normal', type: 'team', allies: [['murmillo', 1], ['archer', 1]], foes: [['eques', 2], ['noxius', 6]], extra: { at: .5, foes: [['essedarius2', 1]] }, reward: 100 },
-      { kind: 'normal', foes: [['sagittarius', 1], ['noxius', 8], ['noxiusClub', 2]], hatches: [{ after: 10, foes: [['hyena', 8]] }, { after: 10, foes: [['hyena', 8]] }], reward: 110 },
-      { kind: 'boss', foes: [['essedarius2', 1], ['sagittarius', 1]], extra: { at: .5, foes: [['eques', 1], ['dimachaerus', 1], ['noxius', 6]] }, reward: 130 } ],
+      { kind: 'normal', foes: [['eques', 1], ['noxius', 6], ['noxiusClub', 2]], waves: { every: 9, foes: [['noxius', 4]], max: 2 }, reward: 70 },
+      { kind: 'normal', foes: [['champion:essedarius', 1]], extra: { after: 10, foes: [['eques', 1]] }, reward: 80 },   // duel; na 10 s komt er een ruiter bij
+      { kind: 'normal', type: 'team', allies: [['murmillo', 1], ['archer', 1]], foes: [['eques', 2], ['noxius', 6]], extra: { at: .5, foes: [['essedarius2', 1]] }, reward: 90 },
+      { kind: 'normal', foes: [['sagittarius', 1], ['noxius', 8], ['noxiusClub', 2]], hatches: [{ after: 10, foes: [['hyena', 8]] }, { after: 10, foes: [['hyena', 8]] }], reward: 95 },
+      { kind: 'boss', foes: [['essedarius2', 1], ['sagittarius', 1]], extra: { at: .5, foes: [['eques', 1], ['dimachaerus', 1], ['noxius', 6]] }, reward: 110 } ],
     tourney: { kind: 'tournament', rounds: [
       { type: 'ffa', foes: [['noxius', 8], ['tiro', 3], ['dimachaerus', 1], ['murmillo', 1]] },
       { type: 'hunt', foes: [['lion', 1]], hatches: [{ after: 3, foes: [['hyena', 8]] }, { after: 3, foes: [['hyena', 8]] }] },
-      { foes: [['champion:eques', 1], ['essedarius', 1]], extra: { after: 8, foes: [['tiger', 1]] } }], reward: 320 } },   // was leeuw + tijger
+      { foes: [['champion:eques', 1], ['essedarius', 1]], extra: { after: 8, foes: [['tiger', 1]] } }], reward: 260 } },   // was leeuw + tijger
   // Blok 5: de grote dieren en de beste gladiatoren. Voetvolk 12–25, twee roedels van 10 tegelijk. Het slottoernooi eindigt met een olifant.
   { fights: [
-      { kind: 'normal', foes: [['bear', 1], ['noxius', 6], ['noxiusClub', 2]], goal: { kind: 'timed', time: 90 }, waves: { every: 10, foes: [['noxius', 4]], max: 2 }, reward: 150 },
-      { kind: 'normal', foes: [['champion:thraex', 1]], reward: 160 },   // duel
+      { kind: 'normal', foes: [['bear', 1], ['noxius', 6], ['noxiusClub', 2]], goal: { kind: 'timed', time: 90 }, waves: { every: 10, foes: [['noxius', 4]], max: 2 },
+        hatches: [{ after: 20, foes: [['hyena', 8]] }], reward: 120 },
+      { kind: 'normal', foes: [['champion:thraex', 1]], extra: { after: 8, foes: [['thraex', 1], ['dimachaerus', 1]] }, reward: 130 },   // duel; na 8 s komen er twee bij
       // Vertrappen: 40 laten vertrappen; er staan steeds ongeveer 40 tegenstanders in de arena (fill: wie valt, wordt aangevuld door de poorten).
-      { kind: 'normal', foes: [['elephant', 1], ['noxius', 24], ['noxiusClub', 6], ['slave', 6], ['tiro', 2], ['murmillo', 1], ['thraex', 1]], goal: { kind: 'trample', count: 40 },
-        fill: { count: 40, every: 1.2, foes: [['noxius', 6], ['noxiusClub', 2], ['slave', 2], ['tiro', 1], ['murmillo', .3], ['hoplomachus', .3], ['thraex', .3]] }, reward: 170 },
+      { kind: 'normal', foes: [['elephant', 1], ['noxius', 24], ['noxiusClub', 6], ['slave', 6], ['tiro', 2], ['murmillo', 1], ['thraex', 1]], goal: { kind: 'trample', count: 30 },
+        fill: { count: 40, every: 1.2, foes: [['noxius', 6], ['noxiusClub', 2], ['slave', 2], ['tiro', 1], ['murmillo', .3], ['hoplomachus', .3], ['thraex', .3]] }, reward: 140 },
       { kind: 'normal', foes: [['eques', 1], ['sagittarius', 1], ['champion:murmillo', 1], ['noxius', 10], ['noxiusClub', 4]],
-        hatches: [{ after: 12, foes: [['hyena', 10]] }, { after: 12, foes: [['hyena', 10]] }], reward: 185 },
-      { kind: 'boss', foes: [['elephant', 1], ['dimachaerus', 1], ['noxius', 8]], extra: { at: .5, foes: [['champion:murmillo', 1], ['noxius', 6]] }, reward: 220 } ],
+        hatches: [{ after: 12, foes: [['hyena', 10]] }, { after: 26, foes: [['hyena', 10]] }], reward: 150 },
+      { kind: 'boss', foes: [['elephant', 1], ['dimachaerus', 1], ['noxius', 8]], extra: { at: .5, foes: [['champion:murmillo', 1], ['noxius', 6]] }, reward: 180 } ],
     tourney: { kind: 'tournament', rounds: [
       { foes: [['champion:thraex', 1], ['noxius', 12], ['noxiusClub', 3]], waves: { every: 10, foes: [['noxius', 5]], max: 2 } },   // twee kampioenen + voetvolk was niet te doen
       { foes: [['essedarius2', 1], ['sagittarius', 2], ['noxius', 10]] },
-      { foes: [['elephant', 1], ['champion:secutor', 1]], extra: { after: 10, foes: [['lion', 1]] } }], reward: 500 } }   // was leeuw + beer: te veel na twee rondes
+      { foes: [['elephant', 1], ['champion:secutor', 1]], extra: { after: 10, foes: [['lion', 1]] } }], reward: 400 } }   // was leeuw + beer: te veel na twee rondes
 ];
 const KINDS = { normal: 'Fight', boss: 'Mini-boss', tournament: 'Tournament' };
 // Tussen de rondes krijg je heal × je maximale leven terug. Ga je neer, dan beslist Caesar.
@@ -322,11 +326,13 @@ const GEAR = {
   // Galea: gewoon meer leven, dat zie je meteen aan je levensbalk. (invuln = langer onaantastbaar na een klap kan nog, maar gebruikt nu niets)
   galea:   { slot: 'head',   name: 'Galea',             price: 30,  hp: 2, short: '+2 health', desc: '2 extra health' },
   scutum:  { slot: 'shield', name: 'Scutum',            price: 50,  front: 1, short: 'front −1 · arrows 0', desc: 'stops arrows from the front; hits from the front do 1 less' },
-  secutorHelm: { slot: 'head', name: 'Secutor helmet', price: 70, netMul: .5, speed: -8, short: '−50% net · −8 speed', desc: 'smooth and round: a net slides off twice as fast, but you can barely breathe (−8 move speed)' },
-  lorica:  { slot: 'body',   name: 'Lorica segmentata', price: 120, armor: 2, speed: -8, short: 'armor 2 · −8 speed', desc: 'armor 2, but −8 move speed' },
+  // Secutorhelm: de betere helm na de galea (meer leven), plus nets glijden eraf; wel iets zwaarder.
+  secutorHelm: { slot: 'head', name: 'Secutor helmet', price: 80, hp: 3, netMul: .5, speed: -4, short: '+3 health · −50% net · −4 speed', desc: 'smooth and round: 3 extra health and a net slides off twice as fast, but it is heavy (−4 move speed)' },
+  lorica:  { slot: 'body',   name: 'Lorica segmentata', price: 120, armor: 2, speed: -6, short: 'armor 2 · −6 speed', desc: 'armor 2, but −6 move speed' },
   // Late uitrusting (after = pas te koop na zoveel gewonnen toernooien).
-  parma:   { slot: 'shield', name: 'Parma', price: 90, front: 1, arrows: false, roll: .25, after: 1, short: 'front −1 · roll 25% faster', desc: 'small round shield: hits from the front do 1 less (not arrows) and you can roll again 25% sooner' },
-  squamata: { slot: 'body', name: 'Lorica squamata', price: 300, armor: 3, speed: -6, after: 3, short: 'armor 3 · −6 speed', desc: 'scale armor: armor 3, but −6 move speed' },
+  // Parma: klein en licht. Houdt geen pijlen tegen, maar achter de parma loop je bijna op volle snelheid (guardSpeed; scutum: BLOCK.shieldSpeed).
+  parma:   { slot: 'shield', name: 'Parma', price: 70, front: 1, arrows: false, guardSpeed: .85, after: 1, short: 'front −1 · move fast while blocking', desc: 'small round shield: hits from the front do 1 less (not arrows), and you keep 85% of your speed while blocking (scutum: 50%)' },
+  squamata: { slot: 'body', name: 'Lorica squamata', price: 260, armor: 3, speed: -4, after: 3, short: 'armor 3 · −4 speed', desc: 'scale armor: armor 3, but −4 move speed' },
   quadriga: { slot: 'mount', name: 'Quadriga', price: 500, needsBow: true, mountSpeed: 1.2, ramMul: 1.6, after: 3, short: 'with bow (2) · faster, rams harder', desc: 'four horses: 20% faster and you run foes over 60% harder' },
   quiver:  { slot: 'quiver', name: 'Quiver', price: 30, capacity: 15, short: '15 arrows', desc: 'carry 15 arrows instead of 5' },
   chariot: { slot: 'mount',  name: 'Chariot', price: 250, needsBow: true, short: 'with bow (2)', desc: 'much faster and you run foes over; you cannot stand still; you ride while holding your bow (slot 2), with your melee weapon you stand next to the chariot' }
@@ -334,6 +340,7 @@ const GEAR = {
 const SLOTS = { body: 'Armor', head: 'Helmet', shield: 'Shield', quiver: 'Quiver', mount: 'Mount' };
 // Pijlen koop je bij de boogmaker: price denarii per stuk. Zonder pijlkoker kun je er base meenemen.
 const AMMO = { base: 5, price: 2 };
+const JAV = { pack: 3, price: 4, max: 6 };   // werpsperen: bundel bij aankoop, prijs per stuk, hoeveel je hoogstens meedraagt
 // De winkels in de straat. after = open na zoveel gewonnen toernooien (0 = vanaf het begin); wares = sleutels uit WEAPONS of GEAR.
 const SHOPS = {
   smith:   { nl: 'Weaponsmith', la: 'Faber',      after: 0, wares: ['stick', 'gladius', 'hasta', 'sica', 'falx', 'spatha'] },
@@ -372,7 +379,7 @@ const NET = { flight: .6, radius: 20, hold: 1.5, mash: .12, pick: 12, block: 18 
 // (je slaat veel vaker dan toen het vanzelf ging).
 // foeHp = leven van tegenstanders × dit getal (je slaat zelf en vaak). Per blok (stage) iets meer, want jij wordt ook sterker:
 // blok I 1,4 (was 2: gevechten duurden te lang voor je kleine hoeveelheid leven), daarna oplopend. Gemeten met balance.js.
-const ATTACK = { buffer: .2, foeHp: 1.6, foeHpStage: [1.4, 2, 2.2, 2.4, 2.5] };
+const ATTACK = { buffer: .2, foeHp: 1.6, foeHpStage: [1.25, 2, 2.2, 2.6, 2.9] };
 const foeHpMul = () => (ATTACK.foeHpStage && ATTACK.foeHpStage[S.stage]) || ATTACK.foeHp;
 // Schade van tegenstanders per blok: jouw harnas groeit mee (tot armor 3), dus later slaan ze iets harder. Afgerond, altijd minstens 1.
 ATTACK.foeDmgStage = [1, 1, 1.15, 1.25, 1.35];
@@ -402,7 +409,7 @@ const HATCH = { warn: 1.4, open: 1.6, size: 12, spots: [[-.45, -.4], [.45, -.4],
 //   team   jij en je maten (allies: [[klasse, aantal]]) tegen de rest.
 //   ffa    ieder voor zich: iedereen valt de dichtstbijzijnde aan, ook elkaar.
 // Extra's: hatches: [{ after: s, foes }] of { every: s, foes, max } (dieren uit de luiken); waves: { every: s, foes, max } (door de poort).
-const HUNT = { nets: 3, capture: .5, hold: 2.5, range: 170, captureBonus: 5, prefer: .6 };
+const HUNT = { nets: 3, capture: .5, hold: 2.5, range: 170, captureBonus: 5, prefer: .85 };
 const TYPES = { hunt: 'Hunt', escort: 'Protect the bestiarius', team: 'Team fight', ffa: 'Free for all' };
 // Haak (sica van de Thraciër) tegen je schild: geen schade, maar hij trekt je pull ver naar zich toe en je schild is
 // open seconden weg (witte rand: kwetsbaar). Dan kunnen anderen je raken; de Thraciër zelf moet eerst opnieuw aanvallen.
@@ -467,20 +474,20 @@ function switchTo(slot) {
 const gearSum = key => Object.values(S.gear).reduce((n, g) => n + (g && GEAR[g][key] || 0), 0);
 const me = {
   get maxHp() { return PLAYER.hp + STAT_RULES.hp * S.stats.vitality + gearSum('hp'); },   // helm: hp erbij
-  get speed() { return (PLAYER.speed + STAT_RULES.speed * S.stats.agility + gearSum('speed')) * (S.active === 'ranged' && S.ranged ? ARMS.speedMul : 1) * (P.slow > 0 ? P.slowMul : 1) * (P.guard ? BLOCK.shieldSpeed : 1) * (P.crowdMul || 1); },   // drukte remt   // brul van de leeuw: trager; achter je schild: langzaam
+  get speed() { return (PLAYER.speed + STAT_RULES.speed * S.stats.agility + gearSum('speed')) * (S.active === 'ranged' && S.ranged ? ARMS.speedMul : 1) * (P.slow > 0 ? P.slowMul : 1) * (P.guard ? (S.gear.shield && GEAR[S.gear.shield].guardSpeed || BLOCK.shieldSpeed) : 1) * (P.crowdMul || 1); },   // drukte remt   // brul van de leeuw: trager; achter je schild: langzaam
   get armor() { return gearSum('armor'); },
   get riding() { return !!S.gear.mount && S.active === 'ranged' && !!S.ranged; },   // op de wagen alleen met de boog in je handen
   get ammoMax() { return S.gear.quiver ? GEAR[S.gear.quiver].capacity : AMMO.base; },
   get mount() { return GEAR[S.gear.mount] || {}; },
   get netMul() { const g = GEAR[S.gear.head]; return g && g.netMul || 1; },
   get shield() { return !!S.gear.shield && S.active === 'melee' && !(P.shieldHp <= 0); },   // kapot (SHIELD): weg tot het volgende gevecht
-  get haste() { return Math.max(STAT_RULES.hasteMin, 1 - STAT_RULES.haste * (S.stats.haste || 0)); },
+  get haste() { return 1 / (1 + STAT_RULES.haste * (S.stats.haste || 0)); },
   get meleeCd() { return WEAPONS[S.melee].cooldown * me.haste; },
   get shootCd() { const w = WEAPONS[PLAYER.weapon]; return w.cooldown * Math.max(STAT_RULES.shootMin, 1 - STAT_RULES.shoot * S.stats.agility) * me.haste; },
   get canParry() { const w = WEAPONS[S.melee]; return S.active === 'melee' && w.kind !== 'fists' && !me.riding; },
   get invuln() { return PLAYER.invuln * Object.values(S.gear).reduce((k, g) => k * (g && GEAR[g].invuln || 1), 1); },   // helm: langer onaantastbaar na een klap
   get knock() { return Object.values(S.gear).reduce((k, g) => k * (g && GEAR[g].knock || 1), 1); },
-  get dmg() { return WEAPONS[S.melee].dmg + STAT_RULES.dmg * S.stats.strength; },   // kracht telt voor je melee-wapen
+  get dmg() { return WEAPONS[S.melee].dmg * (1 + STAT_RULES.dmg * S.stats.strength); },   // kracht telt voor je melee-wapen
   get hit() { return hitChance(S.stats.attack || 0); },
   get block() { return blockChance(S.stats.defense || 0); }
 };
@@ -554,8 +561,23 @@ function startFight() {
   if (S.gear.mount && S.ranged) S.active = 'ranged';   // met een strijdwagen begin je op de wagen
   syncWeapon(); P.cdMax = 0;
   S.poolHp = [...roundsOf(def), ...extraOf(def).filter(Boolean).map(e => e.foes)].flat().reduce((n, [t, c]) => n + foeHpOf(t) * c, 0);
-  S.bonus = 0; S.captures = 0; S.excite = 0; S.breads = []; S.hitCount = 0; S.pila = WEAPONS.pila.ammo; P.held = null;
+  S.bonus = 0; S.captures = 0; S.excite = 0; S.breads = []; S.hitCount = 0; S.pila = S.pila || 0; P.held = null;   // werpsperen blijven op: opnieuw kopen
   spawnRound();
+}
+// Ieder voor zich (ffa): geen nette kring meer, maar door elkaar en verspreid over het zand: elk op een willekeurige plek
+// binnen 'area' van de arena, minstens minGap van een ander en fromYou van jou. Een deel (start) staat er meteen; de rest
+// loopt in groepjes van group[0]..group[1] door de poorten binnen, verspreid tussen enter[0] en enter[1] s.
+const FFA = { start: .6, minGap: 60, fromYou: 120, area: .82, enter: [6, 30], group: [1, 3] };
+function ffaSpot(placed) {
+  let best = null, bs = -1;
+  for (let k = 0; k < 60; k++) {
+    const a = Math.random() * TAU2, r = Math.sqrt(Math.random()) * FFA.area, x = Math.cos(a) * r * W.rx, y = Math.sin(a) * r * W.ry;
+    let near = Math.hypot(x - P.x, y - P.y) * FFA.minGap / FFA.fromYou;
+    for (const [px, py] of placed) near = Math.min(near, Math.hypot(x - px, y - py));
+    if (near >= FFA.minGap) return [x, y];
+    if (near > bs) { bs = near; best = [x, y]; }
+  }
+  return best;
 }
 // De tegenstanders van de huidige ronde (een gewoon gevecht heeft één ronde).
 function spawnRound() {
@@ -566,15 +588,29 @@ function spawnRound() {
   S.netsLeft = c.nets ?? (c.type === 'hunt' ? HUNT.nets : 0);
   S.firstCount = list.reduce((n, [, c]) => n + c, 0);
   let i = 0, total = list.reduce((n, [, c]) => n + c, 0);
-  for (const [type, count, mod] of list) for (let k = 0; k < count; k++, i++) {
-    let f;
-    if (c.type === 'ffa') {   // ieder voor zich: in een kring om het midden, iedereen zijn eigen kant
-      const a = Math.PI * .85 + (i + .5) / total * Math.PI * 1.3;
-      f = mkFoe(type, Math.cos(a) * W.rx * .62, Math.sin(a) * W.ry * .62); f.side = 'ffa' + i;
-    } else {   // tegenstanders staan links en rechts, een eind van je af, en komen meteen op je af
-      const side = i % 2 ? 1 : -1, spread = (Math.floor(i / 2) - (Math.ceil(total / 2) - 1) / 2) * 26;
-      f = mkFoe(type, side * W.rx * .5, spread - W.ry * .1);
+  S.queue = []; S.ffaN = 0;
+  if (c.type === 'ffa' && !testCount) {   // ieder voor zich: door elkaar, verspreid over het zand; de rest loopt later binnen
+    const all = []; for (const [type, count, mod] of list) for (let k = 0; k < count; k++) all.push([type, mod]);
+    for (let a = all.length - 1; a > 0; a--) { const b = Math.floor(Math.random() * (a + 1)); [all[a], all[b]] = [all[b], all[a]]; }
+    const now = Math.max(2, Math.round(all.length * FFA.start)), placed = [];
+    for (const [type, mod] of all.slice(0, now)) {
+      const [x, y] = ffaSpot(placed); placed.push([x, y]);
+      const f = mkFoe(type, x, y); f.side = 'ffa' + (++S.ffaN); f.face = Math.atan2(-y, -x);
+      if (mod && mod.speed) f.d.speed *= mod.speed;
+      S.foes.push(f); call(type);
     }
+    const late = all.slice(now); let t = FFA.enter[0];
+    const step = late.length ? (FFA.enter[1] - FFA.enter[0]) / late.length : 0;   // tijd per laatkomer
+    for (let k = 0; k < late.length;) {   // groepjes van group[0]..group[1] op willekeurige momenten
+      const n = Math.min(late.length - k, FFA.group[0] + Math.floor(Math.random() * (FFA.group[1] - FFA.group[0] + 1)));
+      const foes = late.slice(k, k + n).map(([type]) => [type, 1]); k += n;
+      S.queue.push({ at: t + Math.random() * step * n, foes, how: 'gate' }); t += step * n;
+      S.poolHp -= foes.reduce((m, [ty]) => m + foeHpOf(ty), 0);   // stond al in de pot; gateSpawn telt ze opnieuw
+    }
+  } else for (const [type, count, mod] of list) for (let k = 0; k < count; k++, i++) {
+    // tegenstanders staan links en rechts, een eind van je af, en komen meteen op je af
+    const side = i % 2 ? 1 : -1, spread = (Math.floor(i / 2) - (Math.ceil(total / 2) - 1) / 2) * 26;
+    const f = mkFoe(type, side * W.rx * .5, spread - W.ry * .1);
     if (mod && mod.speed) f.d.speed *= mod.speed;   // derde veld: aanpassing voor deze ene, bv. { speed: .7 } = 30% trager
     S.foes.push(f); call(type);
   }
@@ -587,7 +623,6 @@ function spawnRound() {
   }
   // Luiken en golven: wat er wanneer binnenkomt.
   S.hatches = c.hatches ? HATCH.spots.map(([x, y]) => ({ fx: x, fy: y, state: 'closed', t: 0 })) : [];   // luiken alleen als er iets uit komt
-  S.queue = [];
   const plan = (src, how) => {
     if (!src) return;
     for (const e of Array.isArray(src) ? src : [src]) {
@@ -640,13 +675,15 @@ function roundCfg(def, i) {
   if (c.goal && GOALS_DEFAULT[c.goal.kind]) c.goal = { ...GOALS_DEFAULT[c.goal.kind], ...c.goal };
   return c;
 }
-const GOALS_DEFAULT = { survive: { time: 40 }, trample: { count: 4 }, timed: { time: 60 }, hold: { time: 20, radius: 48 } };   // (de kampioen-opdracht is eruit)
+const GOALS_DEFAULT = { survive: { time: 40 }, trample: { count: 4 }, timed: { time: 60 }, hold: { time: 20, radius: 56 } };   // (de kampioen-opdracht is eruit)
 const foeHpOf = t => Math.round((foeBase(t).hp + (foeBase(t).mount ? foeBase(t).mount.hp : 0)) * foeHpMul());
 // Nieuwe tegenstanders door de poorten links en rechts.
 function gateSpawn(list, quiet) {
   S.gate = 1.2; let i = 0;
   for (const [type, count] of list) for (let k = 0; k < count; k++, i++) {
-    const side = i % 2 ? 1 : -1, f = mkFoe(type, side * (W.rx - 18), (Math.floor(i / 2) - .5) * 22);
+    const ffa = S.cfg && S.cfg.type === 'ffa', side = ffa ? (Math.random() < .5 ? 1 : -1) : i % 2 ? 1 : -1;
+    const f = mkFoe(type, side * (W.rx - 18), (Math.floor(i / 2) - .5) * 22 + (ffa ? (Math.random() - .5) * 30 : 0));
+    if (ffa) f.side = 'ffa' + (S.ffaN = (S.ffaN || 0) + 1);   // ieder voor zich: ook de laatkomer
     f.face = side > 0 ? Math.PI : 0; f.cd = .8; teamTint(f); S.foes.push(f); call(type); S.poolHp += foeHpOf(type);
     for (let j = 0; j < 6; j++) S.dust.push({ x: f.x + (Math.random() - .5) * 16, y: f.y + (Math.random() - .5) * 16, t: 1 });
   }
@@ -733,7 +770,7 @@ function hitUnit(t, att, dmg = att.d.dmg) {
   if (!targetable(t)) return;
   t.lastBy = 'other';
   if (t.mount) { t.mount.hp -= dmg; t.flash = FEEL.flash; float(t.x, t.y - 22, '−' + fmt(dmg), C.muted); SFX.hit(); if (t.mount.hp <= 0) dismount(t); return; }
-  if (!(t.netted > 0) && shieldBlocks(t, att)) { crack(t, 1, att); return; }
+  if (!(t.netted > 0) && !isCharge(att) && shieldBlocks(t, att)) { crack(t, 1, att); return; }
   if (t.state === 'parry') { t.parried = .35; SFX.block(); return; }   // de Thraciër pareert ook anderen (zonder tegenaanval)
   const real = Math.max(1, dmg - (t.state === 'stunned' ? 0 : t.d.armor));
   t.hp -= real; t.flash = FEEL.flash;
@@ -812,7 +849,7 @@ function newThings() {
   add('basics', 'Fight', [['move', 'move'], ['aim', 'aim'], ['attack', 'strike'], ...(me.shield || me.canParry ? [['block', 'block']] : [])]);
   if (S.melee !== 'fists') add('m:' + S.melee, `New: ${WEAPONS[S.melee].name}`,
     [...(S.ranged ? [['switch1', 'take it in hand']] : []), ['attack', 'strike'], ...(S.gear.shield ? [] : [['block', 'parry: just before the hit']])]);
-  if (S.ranged) add('r:' + S.ranged, `New: ${WEAPONS[S.ranged].name}`, [['switch2', 'take your bow'], ['aim', 'aim'], ['attack', 'shoot']]);
+  if (S.ranged) { const th = WEAPONS[S.ranged].throw; add('r:' + S.ranged, `New: ${WEAPONS[S.ranged].name}`, [['switch2', th ? 'take your javelins' : 'take your bow'], ['aim', 'aim'], ['attack', th ? 'throw' : 'shoot']]); }
   if (S.gear.shield) add('s:' + S.gear.shield, `New: ${GEAR[S.gear.shield].name}`, [['block', 'hold: blocks hits from the front'], ['attack', 'while blocking: shield bash']]);
   if (S.gear.mount && S.ranged) add('mount:' + S.gear.mount, `New: ${GEAR[S.gear.mount].name}`, [['switch2', 'ride (with your bow)'], ['move', 'steer']]);
   if (S.netsLeft > 0) add('net', 'Nets', [['net', 'throw a net'], ['aim', 'aim']]);
@@ -893,9 +930,9 @@ function nextRound() {
 // Moeilijkheid: vooral hoe snel tegenstanders slaan. windup = langer aanzetten (meer tijd om weg te stappen),
 // cooldown = langer wachten tussen twee aanvallen, arrow = pijlsnelheid. Zwaar = de waarden in FOES.
 const DIFFICULTY = {
-  easy:   { nl: 'Easy', windup: 1.8,  cooldown: 1.6,  arrow: .7 },
-  normal: { nl: 'Normal',    windup: 1.35, cooldown: 1.25, arrow: .85 },
-  hard:   { nl: 'Hard',      windup: 1,    cooldown: 1,    arrow: 1 }
+  easy:   { nl: 'Easy', windup: 1.8,  cooldown: 1.6,  arrow: .7,  hp: .8, dmg: .75 },
+  normal: { nl: 'Normal',    windup: 1.35, cooldown: 1.25, arrow: .85, hp: .9, dmg: .9 },
+  hard:   { nl: 'Hard',      windup: 1,    cooldown: 1,    arrow: 1,   hp: 1,  dmg: 1 }
 };
 let difficulty = 'normal';
 try { difficulty = localStorage.getItem('rn-difficulty') || 'normal'; } catch (e) {}
@@ -909,8 +946,9 @@ function mkFoe(type, x, y) {
               after: base.after && { ...base.after, windup: base.after.windup * m.windup, cooldown: base.after.cooldown * m.cooldown },
               foot: base.foot && { ...base.foot, windup: base.foot.windup * m.windup, cooldown: base.foot.cooldown * m.cooldown },
               ranged: base.ranged && { ...base.ranged, arrow: base.ranged.arrow * m.arrow } };
-  d.hp = Math.round(base.hp * foeHpMul());   // je slaat zelf en vaak: meer leven (zie ATTACK)
-  d.dmg = foeDmgOf(base.dmg); if (d.foot) d.foot.dmg = foeDmgOf(base.foot.dmg);
+  d.hp = Math.round(base.hp * foeHpMul() * (m.hp || 1));   // je slaat zelf en vaak: meer leven (zie ATTACK); easy/normal: wat minder
+  const dm = x => x && Math.max(1, Math.round(foeDmgOf(x) * (m.dmg || 1)));   // easy/normal: wat minder schade (altijd minstens 1)
+  d.dmg = dm(base.dmg); if (d.foot) d.foot.dmg = dm(base.foot.dmg);
   if (base.minWindup) d.windup = Math.max(d.windup, base.minWindup);
   if (base.speedVar) d.speed = base.speed * (base.speedVar[0] + Math.random() * (base.speedVar[1] - base.speedVar[0]));
   if (d.mount) d.mount = { ...d.mount, hp: Math.round(d.mount.hp * foeHpMul()) };
@@ -957,6 +995,10 @@ function hitFoe(f, dmg, from, soft, crit) {
   if (f.hp <= 0) foeDown(f);
   else if (f.netted > 0 && f.d.animal && f.netBy === P && f.hp <= f.d.hp * HUNT.capture) capture(f);   // vastgebonden en zwak genoeg: gevangen
 }
+// Charges van dieren (sprong van tijger en leeuw, charge van de beer, stormloop van de olifant) houdt geen schild tegen:
+// niet het jouwe en niet dat van een murmillo. Wegrollen of opzij stappen.
+const CHARGE_STATES = ['dash', 'charge', 'run'];
+const isCharge = f => !!(f && f.d && f.d.animal && CHARGE_STATES.includes(f.state));
 // Murmillo-schild: blokt als het nog heel is, hij in dekking staat (lopen of aanzetten) en de klap van voren komt.
 function shieldBlocks(f, from) {
   if (!f.shieldOn || (f.state !== 'walk' && f.state !== 'windup')) return false;
@@ -1047,8 +1089,8 @@ function hitPlayer(f) {
   const toward = Math.abs(((Math.atan2(f.y - P.y, f.x - P.x) - P.face + Math.PI * 3) % TAU2) - Math.PI);
   // Blokken (K / Shift): schild omhoog houdt klappen van voren tegen; zonder schild een getimede parade met je wapen.
   let mul = 1;
-  const src = realFoe(f), heavy = !f.arrow && ((f.d.knock || 0) >= BLOCK.heavy || !!f.d.heavy);
-  if (toward < BLOCK.arc) {
+  const src = realFoe(f), heavy = !f.arrow && ((f.d.knock || 0) >= BLOCK.heavy || !!f.d.heavy), charge = isCharge(f);
+  if (toward < BLOCK.arc && !charge) {   // een dier in volle vaart houd je niet tegen: wegrollen of opzij stappen
     if (P.guard && f.d.hook && !f.arrow) {   // de sica haakt om je schild: je wordt meegetrokken en staat open
       const a = Math.atan2(f.y - P.y, f.x - P.x);
       P.guard = false; P.guardBroken = HOOK.open; P.hooked = HOOK.open;
@@ -1066,8 +1108,8 @@ function hitPlayer(f) {
         S.freeze = FEEL.hitstop * .6; S.shake = Math.max(S.shake, 2); SFX.block(); blockedOk();
         P.shieldHp = (P.shieldHp ?? SHIELD.blocks) - 1;
         if (P.shieldHp <= 0) {   // kapot: splinters, geluid, en weg tot het volgende gevecht
-          P.guard = false; float(P.x, P.y - 30, 'shield broken', C.blood); SFX.fx('shieldBreak'); S.shake = Math.max(S.shake, 5);
-          for (let j = 0; j < 8; j++) S.dust.push({ x: P.x + Math.cos(P.face) * 12 + (Math.random() - .5) * 14, y: P.y + Math.sin(P.face) * 12 + (Math.random() - .5) * 14, t: .8 });
+          P.guard = false; P.guardBroken = BLOCK.break; SFX.fx('shieldBreak'); S.shake = Math.max(S.shake, 5); arenaCheer();   // zoals bij een murmillo: stukken hout op het zand
+          for (let j = 0; j < 10; j++) S.dust.push({ x: P.x + Math.cos(P.face) * 12 + (Math.random() - .5) * 18, y: P.y + Math.sin(P.face) * 12 + (Math.random() - .5) * 18, t: 1.2, chip: true });
         }
         if (!f.arrow && P.guardT <= BLOCK.perfect && src) { staggerFoe(src); P.riposte = BLOCK.riposte; arenaCheer(); SFX.cheer(.6); excite(.4); }   // net op tijd: hij wankelt
         return;
@@ -1080,7 +1122,7 @@ function hitPlayer(f) {
       return;
     }
   }
-  const front = me.shield && !f.d.hook && toward < Math.PI / 3 ? GEAR[S.gear.shield].front : 0;   // de sica haakt om je schild heen
+  const front = me.shield && !f.d.hook && !charge && toward < Math.PI / 3 ? GEAR[S.gear.shield].front : 0;   // de sica haakt om je schild heen
   if (front && f.arrow && GEAR[S.gear.shield].arrows !== false) {   // pijl op het schild (de parma houdt geen pijlen tegen)
     P.block = .3; P.blockA = Math.atan2(f.y - P.y, f.x - P.x);
     SFX.block(); return;
@@ -1093,7 +1135,7 @@ function hitPlayer(f) {
   S.freeze = FEEL.hitstop * 1.4; S.shake = Math.max(S.shake, FEEL.playerShake);
   float(P.x, P.y - 20, real ? '−' + fmt(real) : '0', C.blood);
   if (f.d.bleed) P.bleed = { t: f.d.bleed.time, tick: 1, dmg: f.d.bleed.dmg, src: f };   // sica: je bloedt
-  if (!f.arrow || me.shield) blockHint();
+  if (!charge && (!f.arrow || me.shield)) blockHint();
   SFX.hurt(); if (typeof PAD !== 'undefined') PAD.rumble(Math.min(1, .35 + real / me.maxHp), 140);   // controller trilt
   if (P.hp > 0) SFX.cheer(Math.min(.8, .35 + real / me.maxHp));
   arenaCheerAt(P.x, P.y, Math.min(1, .55 + real / me.maxHp));   // het publiek geniet ook als jíj bloedt, harder bij een flinke klap
@@ -1318,11 +1360,10 @@ function nearestPick() {
 function tryPickup() {
   if (P.dead || S.over || S.paused || S.intro > 0 || P.netted > 0 || me.riding) return false;
   const p = nearestPick(); if (!p) return false;
-  if (p.kind === 'arrow') { p.ref.stuck = -1; S.ammo = Math.min(me.ammoMax + 10, S.ammo + 1); float(P.x, P.y - 20, '+1 arrow', C.ink); }
+  if (p.kind === 'arrow') { p.ref.stuck = -1; S.ammo = Math.min(me.ammoMax + 10, S.ammo + 1); }
   else {
     if (p.kind === 'javelin') p.ref.stuck = -1; else p.ref.state = 'gone';
     P.held = p.kind; if (S.active !== 'melee') { S.active = 'melee'; syncWeapon(); }   // meteen in je hand
-    float(P.x, P.y - 20, p.kind === 'net' ? 'net in hand' : 'javelin in hand', C.ink);
   }
   SFX.fx('roll'); updateUI(); return true;
 }
@@ -1359,11 +1400,18 @@ function drawHeld(now) {
     ctx.restore();
   }
   const p = !P.dead && !S.over && nearestPick();
-  if (p) {   // toets boven het ding: E (of B op de controller)
-    const key = typeof PAD !== 'undefined' && PAD.active ? 'B' : 'E', y = p.y - 16 - Math.sin(now / 200) * 1.5;
-    ctx.fillStyle = 'rgba(245,234,214,.95)'; ctx.strokeStyle = EDGE; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.roundRect(p.x - 6, y - 6, 12, 12, 3); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#2a1a12'; ctx.font = '700 8px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(key, p.x, y + .5);
+  const im = p && iconImg('pickup');
+  if (im) {   // toets boven het ding (Kenney-icoon): E, of B op de controller
+    const y = p.y - 17 - Math.sin(now / 200) * 1.5, s = 14;
+    ctx.drawImage(im, p.x - s / 2, y - s / 2, s, s);
   }
+}
+// Kenney-iconen op het canvas: één Image per bestand, pas tekenen als hij geladen is.
+const ICON_IMG = {};
+function iconImg(action) {
+  const src = typeof PAD !== 'undefined' && PAD.iconSrc && PAD.iconSrc(action); if (!src) return null;
+  let im = ICON_IMG[src]; if (!im) { im = ICON_IMG[src] = new Image(); im.src = src; }
+  return im.complete && im.naturalWidth ? im : null;
 }
 function throwPlayerNet() {
   if (!(S.netsLeft > 0) || P.dead || S.over || S.paused || S.intro > 0 || P.netted > 0 || P.roll > 0 || S.switching > 0 || me.riding) return;
@@ -1442,6 +1490,41 @@ function float(x, y, text, color) { S.floats.push({ x, y, text, color, t: 1 }); 
    Elke functie krijgt de tegenstander f, dt, de richting naar jou (ex, ey), de afstand d en de ruimte ertussen (gap),
    regelt zijn toestand (f.state, f.t, f.cd) en geeft terug hoe hard hij loopt: [mx, my]. Lopen, knockback en binnen
    de muren blijven doet de lus in update(). Een nieuwe klasse: zet ai: '<naam>' in FOES en voeg hier een functie toe. */
+// Schietplek van een boogschutter: een punt op spot afstand van zijn doelwit, met vrij schootsveld, waar geen andere
+// vijand binnen crowd staat, niet tegen de muur (wall, deel van de arena) en niet langs zijn doelwit heen lopen. Hij kiest
+// steeds opnieuw (elke every s). Vlakbij met zijn boog rent hij eerst escape s weg (sprint × zijn snelheid; jij bent sneller); pas dan (of tegen de muur, corner, of als
+// hij net geraakt is, fightBack s) pakt hij zijn dolk. there = zo dichtbij de plek telt als 'aangekomen'.
+const ARCHER = { spot: 135, every: 1, crowd: 75, wall: .8, corner: .9, escape: 1.2, sprint: 1.3, fightBack: .6, there: 12 };
+function clearShot(f, t, from = f) {   // staat er niemand anders tussen hem en zijn doelwit?
+  const ax = t.x - from.x, ay = t.y - from.y, L = Math.hypot(ax, ay) || 1;
+  for (const o of S.foes) {
+    if (o === f || o === t || !targetable(o)) continue;
+    const u = ((o.x - from.x) * ax + (o.y - from.y) * ay) / (L * L); if (u <= 0 || u >= 1) continue;
+    if (Math.hypot(from.x + ax * u - o.x, from.y + ay * u - o.y) < o.d.radius + 3) return false;
+  }
+  if (P !== t && f.side === 'hero' && !P.dead) { const u = ((P.x - from.x) * ax + (P.y - from.y) * ay) / (L * L); if (u > 0 && u < 1 && Math.hypot(from.x + ax * u - P.x, from.y + ay * u - P.y) < PLAYER.radius + 3) return false; }
+  return true;
+}
+function archerSpot(f, R) {
+  const t = TG, base = Math.atan2(f.y - t.y, f.x - t.x), dist = Math.min(R.max - 15, Math.max(R.min, ARCHER.spot));
+  let best = [f.x, f.y], bs = Infinity;
+  for (const off of [0, .35, -.35, .7, -.7, 1.1, -1.1, 1.6, -1.6, 2.2, -2.2, Math.PI]) {
+    const a = base + off, x = t.x + Math.cos(a) * dist, y = t.y + Math.sin(a) * dist;
+    const e = Math.hypot(x / W.rx, y / W.ry);
+    let score = Math.hypot(x - f.x, y - f.y) + Math.max(0, e - ARCHER.wall) * 900;
+    for (const o of S.foes) {   // andere vijanden vlakbij de plek
+      if (o === f || o === t || !targetable(o) || !hostile(f, o)) continue;
+      const dd = Math.hypot(o.x - x, o.y - y); if (dd < ARCHER.crowd) score += (ARCHER.crowd - dd) * 3;
+    }
+    if (t !== P && hostile(f, P) && !P.dead) { const dd = Math.hypot(P.x - x, P.y - y); if (dd < ARCHER.crowd) score += (ARCHER.crowd - dd) * 3; }
+    if (!clearShot(f, t, { x, y })) score += 120;
+    // niet langs het doelwit heen lopen
+    const vx = x - f.x, vy = y - f.y, L2 = vx * vx + vy * vy || 1, u = Math.max(0, Math.min(1, ((t.x - f.x) * vx + (t.y - f.y) * vy) / L2));
+    if (Math.hypot(f.x + vx * u - t.x, f.y + vy * u - t.y) < 35) score += 150;
+    if (score < bs) { bs = score; best = [x, y]; }
+  }
+  return best;
+}
 const AI = {
   // Leeuw: sluipen, in elkaar duiken en richten (richting ligt vast), stormen, uitrusten.
   dash(f, dt, ex, ey, d, gap) {
@@ -1466,7 +1549,7 @@ const AI = {
     if (K) {   // boogschutter: vlakbij wisselt hij naar zijn dolk, op afstand weer naar zijn boog
       const close = gap <= K.near;
       // Hoe lang is hij al niet geraakt? (leven gezakt = geraakt)
-      if (f.hpSeen === undefined || f.hp < f.hpSeen) f.calm = 0; else f.calm = (f.calm || 0) + dt;
+      if (f.hpSeen === undefined) f.calm = 9; else if (f.hp < f.hpSeen) f.calm = 0; else f.calm = (f.calm || 0) + dt;   // begin: 'lang niet geraakt'
       f.hpSeen = f.hp;
       if (f.dagger && f.state === 'walk' && f.calm >= K.leave) { f.state = 'retreat'; f.t = K.run; f.wob = Math.random() * 10; }
       if (f.state === 'retreat') {   // weg van het gevecht, een plek zoeken om te schieten
@@ -1481,20 +1564,28 @@ const AI = {
           return [Math.cos(a) * f.d.speed * 1.1, Math.sin(a) * f.d.speed * 1.1];
         }
       }
-      if (!f.dagger && (f.state === 'walk' && close || f.state === 'windup' && gap <= K.near * .6)) { f.dagger = true; f.state = 'swap'; f.t = K.swap; }
+      // Vlakbij met zijn boog: eerst afstand nemen (naar een schietplek). Pas als hij niet wegkomt (escape s later staat de
+      // ander nog vlakbij, hij zit tegen de muur) of net geraakt is, pakt hij zijn dolk.
+      if (!f.dagger && f.state === 'walk' && close) f.esc = (f.esc || 0) + dt; else if (!close) f.esc = 0;
+      const stuck = Math.hypot(f.x / W.rx, f.y / W.ry) > ARCHER.corner;
+      const onHim = TG === P || TG.tg === f;   // valt de ander hém aan (of is het een verdwaalde klap/pijl)?
+      if (!f.dagger && f.state === 'windup' && gap <= K.near * .6 && gap > K.reach + 4) f.state = 'walk';   // tijdens het richten komt er iemand aan: richten afbreken en weg
+      if (!f.dagger && (f.state === 'walk' && close && (f.esc >= ARCHER.escape || f.calm < ARCHER.fightBack && onHim || stuck || gap <= K.reach) || f.state === 'windup' && gap <= K.reach + 4)) { f.dagger = true; f.state = 'swap'; f.t = K.swap; f.esc = 0; }
       else if (f.dagger && f.state === 'walk' && gap > K.far) { f.dagger = false; f.state = 'swap'; f.t = K.swap; f.cd = Math.max(f.cd, .6); }
       if (f.state === 'swap') { f.t -= dt; f.face = lerpAngle(f.face, Math.atan2(ey, ex), 1 - Math.exp(-dt * 8)); if (f.t <= 0) f.state = 'walk'; return [0, 0]; }
       if (f.dagger) return AI.stab(f, dt, ex, ey, d, gap, K);
     }
     f.face = lerpAngle(f.face, Math.atan2(ey, ex), 1 - Math.exp(-dt * (f.state === 'windup' ? 3 : 8)));
     if (f.state === 'walk') {
-      let dir = 0;
-      if (d < R.flee + f.d.radius) dir = -1;          // te dichtbij: weglopen
-      else if (d > R.max) dir = 1;                     // te ver: dichterbij
-      const side = Math.sin(performance.now() / 900 + f.wob) > 0 ? 1 : -1;   // anders langzaam opzij stappen
-      if (dir) { mx = ex / d * f.d.speed * dir; my = ey / d * f.d.speed * dir; }
+      // Naar zijn schietplek lopen (zie archerSpot); daar aangekomen langzaam opzij stappen.
+      f.spotT = (f.spotT || 0) - dt;
+      if (!f.spot || f.spotT <= 0 || f.spotTg !== TG) { f.spot = archerSpot(f, R); f.spotT = ARCHER.every * (.8 + Math.random() * .4); f.spotTg = TG; }
+      const sx = f.spot[0] - f.x, sy = f.spot[1] - f.y, sd = Math.hypot(sx, sy) || 1, hurry = K && gap <= K.near ? ARCHER.sprint : d < R.flee + f.d.radius ? 1.15 : 1;
+      const side = Math.sin(performance.now() / 900 + f.wob) > 0 ? 1 : -1;
+      if (sd > ARCHER.there) { mx = sx / sd * f.d.speed * hurry; my = sy / sd * f.d.speed * hurry; }
       else { mx = -ey / d * f.d.speed * .35 * side; my = ex / d * f.d.speed * .35 * side; }
-      if (!TG.dead && f.cd === 0 && d <= R.max + 30) { f.state = 'windup'; f.t = f.d.windup; }   // ook als je dichtbij staat (maar niet vlakbij: dan de dolk)
+      // schieten: binnen bereik, niet vlakbij (dan eerst weg) en met vrij schootsveld
+      if (!TG.dead && f.cd === 0 && d <= R.max + 30 && !(K && gap <= K.near) && clearShot(f, TG)) { f.state = 'windup'; f.t = f.d.windup; }
     } else if (f.state === 'windup') {
       f.t -= dt;
       if (f.t <= 0) {
@@ -2320,7 +2411,7 @@ function drawBar(x, y, f) {
 // Figuur van bovenaf, kijkend naar +x: schouders, armen, hoofd. 'item' tekent wat hij vasthoudt.
 function drawBody(o, r, tunic, skin, hair, opts = {}) {
   ctx.save(); ctx.translate(o.x, o.y);
-  ctx.fillStyle = 'rgba(40,20,8,.28)'; ctx.beginPath(); ctx.ellipse(2, 3, r * 1.05, r * .9, 0, 0, TAU2); ctx.fill();
+  if (!opts.noShadow) { ctx.fillStyle = 'rgba(40,20,8,.28)'; ctx.beginPath(); ctx.ellipse(2, 3, r * 1.05, r * .9, 0, 0, TAU2); ctx.fill(); }   // op een wagen of paard: geen eigen schaduw
   ctx.rotate(o.face + (opts.lean || 0));
   if (opts.forward) ctx.translate(opts.forward, 0);
   if (opts.feet !== undefined && opts.stride) ctx.translate(0, Math.sin(opts.feet * 2) * .5 * opts.stride);   // wiegen bij het lopen
@@ -2380,6 +2471,11 @@ function drawBody(o, r, tunic, skin, hair, opts = {}) {
     ctx.beginPath(); ctx.moveTo(r * .05, -r * .85); ctx.quadraticCurveTo(r * .45, 0, r * .05, r * .85); ctx.lineTo(-r * .45, r * .8); ctx.quadraticCurveTo(-r * .1, 0, -r * .45, -r * .8); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.fillStyle = C.bronze; ctx.beginPath(); ctx.arc(-r * .05, 0, r * .17, 0, TAU2); ctx.fill();
     ctx.strokeStyle = 'rgba(226,179,94,.7)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(-r * .2, -r * .55); ctx.lineTo(-r * .2, r * .55); ctx.stroke();
+    ctx.strokeStyle = '#1a0c08'; ctx.lineWidth = 1.2;
+    for (let i = 0; i < (opts.cracks || 0); i++) {   // barsten: één per blok, zoals op het scutum van een murmillo
+      const y = -r * .7 + i * r * .34;
+      ctx.beginPath(); ctx.moveTo(r * .2, y); ctx.lineTo(r * .0, y + r * .1); ctx.lineTo(r * .12, y + r * .19); ctx.lineTo(-r * .12, y + r * .28); ctx.stroke();
+    }
     ctx.restore(); ctx.lineWidth = 1.4; ctx.strokeStyle = 'rgba(30,15,8,.75)';
   }
   if (opts.item) opts.item(r);
@@ -2391,29 +2487,34 @@ function playerLook() {
   const moving = Math.hypot(P.vx, P.vy);
   const own = b === 'lorica' ? '#8f8a80' : b === 'leather' ? '#7a5230' : C.blood;
   return { tunic: S.teamColors ? mix(own, C.laurel, TEAM.mix) : own,   // met maten: jij ook groen
-           belt: b === 'lorica' ? null : C.bronze, hair: C['hair-1'], shield: me.shield,
+           belt: b === 'lorica' ? null : C.bronze, hair: C['hair-1'], shield: me.shield, cracks: Math.max(0, SHIELD.blocks - (P.shieldHp ?? SHIELD.blocks)),
            // voor drawBody: uitrusting en lopen
            hero: { armor: b, helmet: S.gear.head || false, quiver: !!S.gear.quiver && !!S.ranged, feet: me.riding ? undefined : P.walk || 0,
                    stride: Math.min(1, moving / 60), forward: Math.min(1.5, moving / 60) } };
 }
-// Strijdwagen van bovenaf: twee paarden voorop, wagenbak met wielen, jij erin.
+// Strijdwagen van bovenaf, net als die van de essedarius: paarden voorop (hetzelfde paardenplaatje, drawHorse), disselboom,
+// wielen en een dichte bak; jij erin. Quadriga: vier paarden naast elkaar.
+const PLAYER_HORSE = '#7a4a2a';
+// Eén schaduw voor wagen en paarden samen, als één vorm (geen losse doorzichtige vlekken die over elkaar heen donkerder worden).
+function chariotShadow(x, y, h, offs, sc) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(h); ctx.fillStyle = 'rgba(40,20,8,.22)'; ctx.beginPath();
+  ctx.moveTo(6, -7); ctx.quadraticCurveTo(12, 3, 6, 13); ctx.lineTo(-6, 13); ctx.lineTo(-6, -7); ctx.closePath();   // de bak, iets verschoven
+  for (const o of offs) { ctx.moveTo(20 + 2 * sc + 19 * sc, o + 3 * sc); ctx.ellipse(20 + 2 * sc, o + 3 * sc, 19 * sc, 6 * sc, 0, 0, TAU2); }
+  ctx.fill('nonzero'); ctx.restore();
+}
 function drawChariot(now) {
-  const h = P.heading ?? P.face, moving = Math.hypot(P.vx, P.vy), gallop = Math.sin(now / 70) * Math.min(1, moving / 80);
+  const h = P.heading ?? P.face, moving = Math.hypot(P.vx, P.vy), c = Math.cos(h), s2 = Math.sin(h), px = -s2, py = c;
+  P.gallop = (P.gallop || 0) + Math.min(1, moving / 60) * .35;   // poten bewegen met de vaart mee
+  const four = S.gear.mount === 'quadriga', offs = four ? [-16, -5.5, 5.5, 16] : [-7, 7], sc = four ? .7 : .8;
+  chariotShadow(P.x, P.y, h, offs, sc);
+  offs.forEach((o, i) => drawHorse(P.x + c * 20 + px * o, P.y + s2 * 20 + py * o, h, PLAYER_HORSE, false, P.gallop + i, false, sc, false));
   ctx.save(); ctx.translate(P.x, P.y); ctx.rotate(h);
-  ctx.fillStyle = 'rgba(40,20,8,.28)'; ctx.beginPath(); ctx.ellipse(14, 3, 30, 15, 0, 0, TAU2); ctx.fill();
-  ctx.strokeStyle = '#3b2a1e'; ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.moveTo(6, 0); ctx.lineTo(26, 0); ctx.stroke();                     // dissel
-  for (const side of [-1, 1]) {                                                          // paarden
-    const y = side * 6.5, b = side * gallop * 1.5;
-    ctx.fillStyle = side < 0 ? C.horse || '#5a3a26' : '#6b4526'; ctx.strokeStyle = 'rgba(30,15,8,.75)'; ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.ellipse(27 + b, y, 9, 3.6, 0, 0, TAU2); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.ellipse(38 + b, y, 4.2, 2.6, 0, 0, TAU2); ctx.fill(); ctx.stroke();   // hoofd
-    ctx.strokeStyle = '#2a1a12'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(31 + b, y); ctx.lineTo(36 + b, y); ctx.stroke();   // manen
-    ctx.strokeStyle = 'rgba(226,179,94,.8)'; ctx.lineWidth = .8; ctx.beginPath(); ctx.moveTo(4, 0); ctx.lineTo(34 + b, y); ctx.stroke();   // teugels
-  }
-  ctx.fillStyle = '#3b2a1e'; ctx.fillRect(-6, -13, 6, 3); ctx.fillRect(-6, 10, 6, 3);   // wielen
-  ctx.fillStyle = '#8e1f1a'; ctx.strokeStyle = C.bronze; ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.roundRect(-9, -10, 15, 20, 4); ctx.fill(); ctx.stroke();           // wagenbak
+  ctx.strokeStyle = '#3b2a1e'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(4, 0); ctx.lineTo(12, 0); ctx.stroke();   // disselboom
+  ctx.strokeStyle = 'rgba(226,179,94,.8)'; ctx.lineWidth = .8;   // teugels naar de paarden
+  for (const o of offs) { ctx.beginPath(); ctx.moveTo(3, 0); ctx.lineTo(24, o * .9); ctx.stroke(); }
+  ctx.fillStyle = '#2a1a12'; for (const sy of [-11, 11]) ctx.fillRect(-9, sy - 1.6, 12, 3.2);   // wielen
+  ctx.fillStyle = '#8e1f1a'; ctx.strokeStyle = C.bronze; ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.moveTo(4, -10); ctx.quadraticCurveTo(10, 0, 4, 10); ctx.lineTo(-8, 10); ctx.lineTo(-8, -10); ctx.closePath(); ctx.fill(); ctx.stroke();   // bak
   ctx.restore();
 }
 function drawPlayer(now) {
@@ -2447,11 +2548,6 @@ function drawPlayer(now) {
     ctx.strokeStyle = `rgba(226,179,94,${.8 * (1 - k)})`; ctx.lineWidth = 4; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.arc(P.x, P.y, PLAYER.radius + 6 + BASH.reach * k, P.face - BASH.arc * .8, P.face + BASH.arc * .8); ctx.stroke(); ctx.lineCap = 'butt';
   }
-  if (P.guard && S.gear.shield) {   // hoeveel blokken je schild nog houdt: bolletjes boven je
-    const n = SHIELD.blocks, left = Math.max(0, P.shieldHp ?? n);
-    for (let i = 0; i < n; i++) { const x = P.x + (i - (n - 1) / 2) * 5, y = P.y - PLAYER.radius - 9;
-      ctx.fillStyle = i < left ? C.coin : 'rgba(30,15,8,.55)'; ctx.strokeStyle = EDGE; ctx.lineWidth = .8; ctx.beginPath(); ctx.arc(x, y, 1.8, 0, TAU2); ctx.fill(); ctx.stroke(); }
-  }
   if (P.guard) {   // achter je schild: gele rand aan de voorkant (blokt)
     ctx.strokeStyle = 'rgba(226,179,94,.75)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.arc(P.x, P.y, PLAYER.radius + 7, P.face - BLOCK.arc * .8, P.face + BLOCK.arc * .8); ctx.stroke(); ctx.lineCap = 'butt';
@@ -2467,7 +2563,7 @@ function drawPlayer(now) {
   if (w.kind === 'bow') {
     // Boog: pees naar achteren vlak voor het schot; met je vuisten als iemand tegen je aan staat.
     const pull = P.cd > 0 && P.cd < .35 ? 1 - P.cd / .35 : 0, punch = P.punch > 0 ? Math.sin((1 - P.punch / WEAPONS.fists.swing) * Math.PI) : 0;
-    drawBody(P, PLAYER.radius, look.tunic, C.skin, look.hair, {
+    drawBody(P, PLAYER.radius, look.tunic, C.skin, look.hair, { noShadow: me.riding,
       ...look.hero, flash: P.flash, belt: look.belt, armR: 4 + 9 * punch, armL: 4,
       item: r => {
         if (w.throw) {   // pila: speer in de hand, achteruit als hij werpt
@@ -2493,8 +2589,8 @@ function drawPlayer(now) {
   if (w.kind === 'fists') {
     // Vuistslag: de rechter- of linkervuist schiet naar voren en het lijf leunt mee, zoals bij een slaaf.
     const punch = sw >= 0 ? Math.sin(sw * Math.PI) : 0, right = P.swingDir > 0;
-    drawBody(P, PLAYER.radius, look.tunic, C.skin, look.hair, {
-      ...look.hero, flash: P.flash, belt: look.belt, shield: look.shield, shieldUp: P.guard, forward: 3 * punch,
+    drawBody(P, PLAYER.radius, look.tunic, C.skin, look.hair, { noShadow: me.riding,
+      ...look.hero, flash: P.flash, belt: look.belt, shield: look.shield, cracks: look.cracks, shieldUp: P.guard, forward: 3 * punch,
       armR: right ? 9 * punch : 0, armL: right ? 0 : 9 * punch,
       item: () => {
         if (punch > .3) {
@@ -2508,8 +2604,8 @@ function drawPlayer(now) {
   // Stok of zwaard: rust schuin naar voren; bij een slag zwaait hij in een boog langs de voorkant.
   const ang = sw >= 0 ? P.swingDir * (-1.1 + 2.2 * sw) : P.parryT > 0 ? -.25 : .55;   // parade: wapen dwars voor je
   const len = PLAYER.radius + w.reach + 2;
-  drawBody(P, PLAYER.radius, look.tunic, C.skin, look.hair, {
-    ...look.hero, flash: P.flash, belt: look.belt, shield: look.shield, shieldUp: sw >= 0 || P.guard, armR: sw >= 0 ? 3 : P.parryT > 0 ? 5 : 0,
+  drawBody(P, PLAYER.radius, look.tunic, C.skin, look.hair, { noShadow: me.riding,
+    ...look.hero, flash: P.flash, belt: look.belt, shield: look.shield, cracks: look.cracks, shieldUp: sw >= 0 || P.guard, armR: sw >= 0 ? 3 : P.parryT > 0 ? 5 : 0,
     item: r => {
       if (sw >= 0) {   // zwaaispoor
         ctx.strokeStyle = 'rgba(255,240,210,.55)'; ctx.lineWidth = 5; ctx.lineCap = 'round';
@@ -2749,6 +2845,7 @@ function drawDimaHelmet(r, fl, champ) {
 // Paard: het getekende plaatje (assets/horse.svg, van bovenaf, kop naar rechts) met een donkere rand (EDGE) zoals de rest,
 // getint naar de kleur van het paard. Eén keer per kleur klaargezet (horseSprite). Poten en schaduw blijven getekend (galop).
 const HORSE_IMG = new Image(); HORSE_IMG.src = 'assets/horse.svg';
+const HORSE_LEGS = [[7, -4.6, 1], [7, 4.6, -1], [-17, -4.8, -1], [-17, 4.8, 1]];   // voor- en achterpoten (x, y, fase)
 const horseCache = {};
 function horseSprite(color, fl) {
   const key = fl ? 'flash' : color; if (horseCache[key]) return horseCache[key];
@@ -2762,20 +2859,21 @@ function horseSprite(color, fl) {
   g.drawImage(body, pad * R, pad * R);
   return horseCache[key] = c;
 }
-function drawHorse(x, y, face, color, deco, gallop, fl, scale = 1) {
+function drawHorse(x, y, face, color, deco, gallop, fl, scale = 1, shadow = true) {
   const spr = horseSprite(color, fl);
   if (spr) {
     ctx.save(); ctx.translate(x, y); ctx.rotate(face); ctx.scale(scale, scale);
-    ctx.fillStyle = 'rgba(40,20,8,.28)'; ctx.beginPath(); ctx.ellipse(3, 4, 22, 9, 0, 0, TAU2); ctx.fill();
+    if (shadow) { ctx.fillStyle = 'rgba(40,20,8,.28)'; ctx.beginPath(); ctx.ellipse(3, 4, 22, 9, 0, 0, TAU2); ctx.fill(); }
     const g = Math.sin(gallop) * 3;
-    ctx.fillStyle = fl ? '#fff' : mix(color, '#000000', .3); ctx.strokeStyle = EDGE; ctx.lineWidth = 1.2;
-    for (const [px, py, k] of [[10, -6, 1], [10, 6, -1], [-10, -6, -1], [-10, 6, 1]]) { ctx.beginPath(); ctx.ellipse(px + g * k, py * 1.15, 3.6, 2.2, 0, 0, TAU2); ctx.fill(); ctx.stroke(); }   // poten
+    // poten: kleine donkere hoeven onder het lijf; in galop steken ze om beurten net voor en achter het lijf uit
+    ctx.fillStyle = fl ? '#fff' : '#2a1a12'; ctx.strokeStyle = EDGE; ctx.lineWidth = .8;
+    for (const [px, py, k] of HORSE_LEGS) { ctx.beginPath(); ctx.ellipse(px + g * k * 1.6, py, 2.4, 1.5, 0, 0, TAU2); ctx.fill(); ctx.stroke(); }
     ctx.drawImage(spr, -29, -10, 58, 20);   // 54 × 16 plus rand
     ctx.restore();
     return;
   }
   ctx.save(); ctx.translate(x, y); ctx.rotate(face); ctx.scale(scale, scale);
-  ctx.fillStyle = 'rgba(40,20,8,.28)'; ctx.beginPath(); ctx.ellipse(3, 4, 20, 9, 0, 0, TAU2); ctx.fill();
+  if (shadow) { ctx.fillStyle = 'rgba(40,20,8,.28)'; ctx.beginPath(); ctx.ellipse(3, 4, 20, 9, 0, 0, TAU2); ctx.fill(); }
   ctx.strokeStyle = 'rgba(30,15,8,.75)'; ctx.lineWidth = 1.4;
   const g = Math.sin(gallop) * 3;
   ctx.fillStyle = fl ? '#fff' : mix(color, '#000000', .25);
@@ -2805,7 +2903,8 @@ function drawMounted(f, wind, now) {
   if (m.kind === 'horse') drawHorse(f.x, f.y, f.heading, m.color, m.deco, g, fl);
   else {   // strijdwagen: paard(en) voorop, bak met twee wielen erachter
     const c = Math.cos(f.heading), s2 = Math.sin(f.heading), px = -s2, py = c;
-    for (let i = 0; i < m.horses; i++) { const o = m.horses === 1 ? 0 : (i ? 7 : -7); drawHorse(f.x + c * 20 + px * o, f.y + s2 * 20 + py * o, f.heading, m.color, false, g + i, fl, .8); }
+    const offs = m.horses === 1 ? [0] : [-7, 7]; chariotShadow(f.x, f.y, f.heading, offs, .8);
+    offs.forEach((o, i) => drawHorse(f.x + c * 20 + px * o, f.y + s2 * 20 + py * o, f.heading, m.color, false, g + i, fl, .8, false));
     ctx.save(); ctx.translate(f.x, f.y); ctx.rotate(f.heading);
     ctx.strokeStyle = '#3b2a1e'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(4, 0); ctx.lineTo(12, 0); ctx.stroke();   // disselboom
     ctx.fillStyle = '#2a1a12'; for (const sy of [-11, 11]) ctx.fillRect(-9, sy - 1.6, 12, 3.2);   // wielen
@@ -2813,13 +2912,13 @@ function drawMounted(f, wind, now) {
     ctx.beginPath(); ctx.moveTo(4, -10); ctx.quadraticCurveTo(10, 0, 4, 10); ctx.lineTo(-8, 10); ctx.lineTo(-8, -10); ctx.closePath(); ctx.fill(); ctx.stroke();   // bak
     ctx.restore();
     // menner voorin
-    drawBody({ x: f.x + Math.cos(f.heading) * 1 - Math.sin(f.heading) * 4, y: f.y + Math.sin(f.heading) * 1 + Math.cos(f.heading) * 4, face: f.heading }, 7, '#9c8a6c', C['skin-2'], C['hair-2'], { flash: f.flash });
+    drawBody({ x: f.x + Math.cos(f.heading) * 1 - Math.sin(f.heading) * 4, y: f.y + Math.sin(f.heading) * 1 + Math.cos(f.heading) * 4, face: f.heading }, 7, '#9c8a6c', C['skin-2'], C['hair-2'], { flash: f.flash, noShadow: true });
   }
   // de ruiter (of de essedarius achter de menner)
   const rx = m.kind === 'horse' ? f.x - Math.cos(f.heading) * 2 : f.x - Math.sin(f.heading) * -5 - Math.cos(f.heading) * 3;
   const ry = m.kind === 'horse' ? f.y - Math.sin(f.heading) * 2 : f.y + Math.cos(f.heading) * -5 - Math.sin(f.heading) * 3;
   const face = d.ranged ? f.aimAt || f.face : f.state === 'aimJav' && f.target ? Math.atan2(f.target.y - ry, f.target.x - rx) : f.heading;
-  drawBody({ x: rx, y: ry, face }, 8, d.tunic, C[d.skin], C[d.hair], {
+  drawBody({ x: rx, y: ry, face }, 8, d.tunic, C[d.skin], C[d.hair], { noShadow: true,
     flash: f.flash, belt: d.belt, armR: 4, armL: 4,
     item: r => { if (d.helmet === 'hoplo') drawHoploHelmet(r, fl, d.champ); if (d.roundShield) drawRoundShield(r, fl, false); }
   });
@@ -3419,7 +3518,7 @@ function updateUI() {
   for (const slot of ['melee', 'ranged']) {   // vakken in de wastablet: icoon van het wapen, en bij de boog hoeveel pijlen
     const b = $('slot_' + slot), key = S[slot], ico = b.querySelector('.slot-ico');
     if (ico.dataset.key !== (key || '') && typeof SHOPART !== 'undefined') { ico.dataset.key = key || ''; ico.innerHTML = key ? SHOPART.icon(key) : ''; }   // shops.js laadt na dit bestand
-    b.querySelector('span').textContent = key && slot === 'ranged' ? (WEAPONS[key].throw ? `${S.pila ?? 0}/${WEAPONS[key].ammo}` : `${S.ammo}/${me.ammoMax}`) : '';
+    b.querySelector('span').textContent = key && slot === 'ranged' ? (WEAPONS[key].throw ? `${S.pila ?? 0}/${JAV.max}` : `${S.ammo}/${me.ammoMax}`) : '';
     b.title = `${key ? WEAPONS[key].name : slot === 'ranged' ? 'No bow' : ''} (key ${slot === 'melee' ? 1 : 2})`;
     b.disabled = !key; b.classList.toggle('on', S.active === slot && !S.switching); b.classList.toggle('to', S.switching > 0 && S.switchTo === slot);
   }
@@ -3531,7 +3630,7 @@ function newRun() {
   S.seen = {};   // uitleg over nieuwe spullen weer tonen
   S.mode = 'fight'; S.stage = 0; S.inStage = 0; S.finished = false;
   S.xp = 0; S.points = POINTS.start; for (const k in S.stats) S.stats[k] = 0;
-  S.money = 0; S.delta = 0; S.owned = ['fists']; S.gear = { body: null, head: null, shield: null, mount: null, quiver: null }; S.townSeen = false; S.ammo = 0; S.melee = 'fists'; S.ranged = null; S.active = 'melee'; S.switching = 0; PLAYER.weapon = 'fists'; S.over = null;
+  S.money = 0; S.delta = 0; S.owned = ['fists']; S.gear = { body: null, head: null, shield: null, mount: null, quiver: null }; S.townSeen = false; S.ammo = 0; S.pila = 0; S.melee = 'fists'; S.ranged = null; S.active = 'melee'; S.switching = 0; PLAYER.weapon = 'fists'; S.over = null;
   startFight(); S.paused = false;
 }
 $('startBtn').onclick = () => { SFX.init(); $('start').hidden = true; newRun(); };
@@ -3583,10 +3682,10 @@ function openStats(mode = 'town') {
 }
 function statEffect(k, n) {
   const v = { ...S.stats, [k]: n };
-  return { strength: `${fmt(WEAPONS[S.melee].dmg + STAT_RULES.dmg * v.strength)} damage`,
+  return { strength: `${fmt(Math.round(WEAPONS[S.melee].dmg * (1 + STAT_RULES.dmg * v.strength) * 10) / 10)} damage`,
            agility: `speed ${PLAYER.speed + STAT_RULES.speed * v.agility}`,
            vitality: `${PLAYER.hp + STAT_RULES.hp * v.vitality} health`,
-           haste: `${fmt(Math.round(WEAPONS[S.melee].cooldown * Math.max(STAT_RULES.hasteMin, 1 - STAT_RULES.haste * v.haste) * 100) / 100)} s per attack` }[k];
+           haste: `${fmt(Math.round(WEAPONS[S.melee].cooldown / (1 + STAT_RULES.haste * v.haste) * 100) / 100)} s per attack` }[k];
 }
 function renderStats() {
   const list = $('statList'); list.innerHTML = '';

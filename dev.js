@@ -73,6 +73,10 @@
         <button class="btn" id="devRecClear">Clear</button>
         <button class="btn" id="devBotReset" title="Bot back to its default settings">Reset bot</button>
       </div>
+      <div class="dev-row">
+        <button class="btn" id="devRecSave" title="Write your recording to recordings/pugnate-rec.json in a folder you pick (after that: automatically after every recorded fight)">Save to folder</button>
+        <button class="btn" id="devRecLoad" title="Load a pugnate-rec.json back into this browser">Load file</button>
+      </div>
       <p class="muted small" id="devRecNote"></p>
       </section>
       <section class="dev-col">
@@ -104,6 +108,8 @@
     $('devBotLevel').onchange = ev => BALANCE.setLevel(ev.target.value);
     $('devRec').onclick = () => BALANCE.rec.toggle();
     $('devFit').onclick = () => BALANCE.rec.fit();
+    $('devRecSave').onclick = () => BALANCE.rec.save();
+    $('devRecLoad').onclick = () => BALANCE.rec.loadFile();
     $('devCmp').onclick = () => BALANCE.rec.compare();
     // Wissen en terugzetten pas na een tweede klik binnen 3 s: een opname kost uren spelen.
     const sure = (id, fn) => { const b = $(id), label = b.textContent; b.onclick = () => {
@@ -215,6 +221,7 @@
     if (!bw) S.gear.mount = null;   // strijdwagen alleen met een boog
     syncWeapon();
     S.ammo = Math.max(0, Math.min(me.ammoMax, Math.round(+$('devAmmo').value || 0)));
+    if (S.ranged && WEAPONS[S.ranged].throw) S.pila = JAV.max;   // testmenu: werpsperen vol
     S.money = Math.max(0, Math.round(+$('devMoney').value || 0));
     S.points = 0; S.townSeen = true; S.over = null; S.delta = 0;
     // XP: na 'Willekeurig' (en niets daarna aangepast) de echte XP; anders het begin van het niveau dat bij de punten hoort.

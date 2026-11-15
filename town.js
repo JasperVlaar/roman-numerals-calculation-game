@@ -609,6 +609,8 @@ const TOWN = (() => {
       if (isGear) {
         const cur = S.gear[it.slot];
         info = it.short; cmp = '';
+      } else if (it.throw) {   // werpsperen: verbruik, zie JAV
+        info = `${fmt(it.dmg)} damage · range ${it.range} · ${owned ? `${S.pila || 0}/${JAV.max}` : `${JAV.pack}`} javelins`; cmp = '';
       } else if (it.kind === 'bow') {
         const cd = it.cooldown * Math.max(STAT_RULES.shootMin, 1 - STAT_RULES.shoot * S.stats.agility) * me.haste;
         info = `${fmt(it.dmg)} damage · range ${it.range} · ${fmt(Math.round(cd * 100) / 100)} s`; cmp = '';
@@ -630,7 +632,14 @@ const TOWN = (() => {
       else if (owned) { b.textContent = isGear ? 'Wear' : 'Take'; b.onclick = () => equip(key); }
       else if (locked) { b.textContent = `after ${toRoman(it.after)}`; b.disabled = true; b.title = `for sale after tournament ${toRoman(it.after)}`; li.classList.add('locked'); }
       else { b.textContent = `${it.price} d`; b.disabled = !rich || !!clash; if (clash) b.title = clash; b.setAttribute('aria-label', `Buy ${it.name} for ${it.price} denarii`); b.onclick = () => buy(key); }
-      li.appendChild(b); list.appendChild(li);
+      li.appendChild(b);
+      if (it.throw && owned) {   // aanvullen: wat je gooit is op
+        const room = JAV.max - (S.pila || 0), n = Math.min(room, Math.floor(S.money / JAV.price)), r = document.createElement('button'); r.className = 'btn';
+        if (!room) { r.textContent = 'Full'; r.disabled = true; }
+        else { r.textContent = n ? `+${n} · ${n * JAV.price} d` : `${JAV.price} d`; r.disabled = !n; r.setAttribute('aria-label', `Buy ${n} javelins for ${n * JAV.price} denarii`); r.onclick = () => { S.money -= n * JAV.price; S.pila = (S.pila || 0) + n; SFX.hit(); changed(); }; }
+        li.appendChild(r);
+      }
+      list.appendChild(li);
     }
     const priceOf = k => (GEAR[k] || WEAPONS[k]).price;
     const cheapest = def.wares.filter(k => k !== 'arrows' && !S.owned.includes(k)).map(priceOf).sort((a, b) => a - b)[0];
@@ -638,7 +647,9 @@ const TOWN = (() => {
   }
   function buy(key) {
     const it = GEAR[key] || WEAPONS[key]; if (S.money < it.price || S.owned.includes(key)) return;
-    S.money -= it.price; S.owned.push(key); equip(key);
+    S.money -= it.price; S.owned.push(key);
+    if (it.throw) S.pila = Math.min(JAV.max, (S.pila || 0) + JAV.pack);   // werpsperen: een bundel
+    equip(key);
     SFX.hit();   // tik op het aambeeld (voorlopig het klapgeluid)
   }
   function equip(key) {

@@ -454,6 +454,87 @@ function paintPeople(g, list) {
   g.lineCap = 'butt';
   for (let i = 3; i < 6; i++) for (const [c, p] of layers[i]) { g.fillStyle = c; g.fill(p); }
 }
+// Het levende publiek (elk frame): hetzelfde beeld als paintPeople, maar zonder per frame nieuwe Maps, Path2D's, arrays en
+// kleurstrings te maken (dat liet de garbage collector steeds aanslaan: haperingen en een loeiende ventilator).
+// Iedereen zit vooraf in vaste groepjes per onderdeel en kleur (liveGroups); per frame tekenen we per groepje alleen wie
+// nu 'leeft' (p.lf === frame) in één pad.
+const LIVE_PARTS = [
+  ['body', p => p.tunic],
+  ['cloak', p => p.cloak && p.hat !== 'veil' ? p.cloak : null],
+  null,   // hier de banen en helmkammen (lijnen)
+  ['head', p => p.hat === 'veil' || p.hat === 'hood' || p.hat === 'straw' || p.hat === 'helmet' ? p.hatCol : p.head],
+  ['strawIn', p => p.hat === 'straw' ? (p.hatDark || (p.hatDark = mix(p.hatCol, '#000000', .2))) : null],
+  ['bald', p => p.hat === 'bald' ? (p.headLight || (p.headLight = mix(p.head, '#ffffff', .25))) : null],
+  ['carryBody', p => p.carry ? p.tunic : null],
+  ['carryHead', p => p.carry || null],
+  ['carryArms', p => p.carry ? p.carrySkin : null],
+  ['arms', p => p.skin]
+];
+function liveGroups() {
+  if (AR.groupsOf === AR.people) return AR.groups;
+  const groups = LIVE_PARTS.map(part => {
+    if (!part) return null;
+    const m = new Map();
+    for (const p of AR.people) { const c = part[1](p); if (!c) continue; let l = m.get(c); if (!l) m.set(c, l = []); l.push(p); }
+    return { part: part[0], list: [...m].map(([c, ppl]) => ({ c, ppl })) };
+  });
+  AR.groupsOf = AR.people; AR.groups = groups; AR.lined = AR.people.filter(p => p.stripe || p.hat === 'helmet');
+  return groups;
+}
+function liveCirc(g, x, y, r) { g.moveTo(x + r, y); g.arc(x, y, r, 0, TAU); }
+function liveOval(g, p, x, y, a, b) { g.moveTo(x + a * p.cr_, y + a * p.sr_); g.ellipse(x, y, a, b, p.rot, 0, TAU); }
+function liveShape(g, part, p) {
+  const k = p.k_, ex = p.ex_, ey = p.ey_, hx = p.hx_, hy = p.hy_, hr = p.hr_, cr = p.cr_, sr = p.sr_;
+  switch (part) {
+    case 'body': liveOval(g, p, p.x, p.y, ex, ey); break;
+    case 'cloak': liveOval(g, p, p.x + cr * p.cside * ex * .42 + p.nx * .5, p.y + sr * p.cside * ex * .42 + p.ny * .5, ex * .62, ey * .95); break;
+    case 'head':
+      if (p.hat === 'veil') liveOval(g, p, hx + p.nx * .9, hy + p.ny * .9, hr * 1.35, hr * 1.12);
+      else if (p.hat === 'hood') { liveCirc(g, hx, hy, hr * 1.08); g.moveTo(hx + p.nx * hr * 1.9, hy + p.ny * hr * 1.9); g.lineTo(hx + cr * hr * .8, hy + sr * hr * .8); g.lineTo(hx - cr * hr * .8, hy - sr * hr * .8); g.closePath(); }
+      else if (p.hat === 'straw') liveCirc(g, hx, hy, hr * 1.45);
+      else if (p.hat === 'helmet') liveCirc(g, hx, hy, hr * 1.05);
+      else liveCirc(g, hx, hy, hr);
+      break;
+    case 'strawIn': liveCirc(g, hx, hy, hr * .85); break;
+    case 'bald': liveCirc(g, hx - cr * .6 - p.nx * .5, hy - sr * .6 - p.ny * .5, hr * .35); break;
+    case 'carryBody': liveOval(g, p, hx + p.nx * .4, hy + p.ny * .4, ex * .55, ey * .55); break;
+    case 'carryHead': liveCirc(g, hx - p.nx * 1.2, hy - p.ny * 1.2, hr * .72); break;
+    case 'carryArms': liveCirc(g, hx - cr * 2.6 * k, hy - sr * 2.6 * k, .9 * k); liveCirc(g, hx + cr * 2.6 * k, hy + sr * 2.6 * k, .9 * k); break;
+    case 'arms': if (p.s > .25) { const s = p.s, bx = hx - p.nx * 1.2 * s, by = hy - p.ny * 1.2 * s;
+      liveCirc(g, bx - cr * 3.7 * k, by - sr * 3.7 * k, 1.3 * k); liveCirc(g, bx + cr * 3.7 * k, by + sr * 3.7 * k, 1.3 * k); } break;
+  }
+}
+function paintLive(g, live) {
+  const groups = liveGroups(), frame = AR.frame = (AR.frame || 0) + 1;
+  for (const p of live) {   // maat en hoofdpositie één keer per frame
+    const s = p.s, k = p.sz * (1 + .32 * s), o = .9 + 1.8 * s + p.b;
+    p.lf = frame; p.k_ = k; p.ex_ = 4.2 * k; p.ey_ = 2.6 * k; p.cr_ = Math.cos(p.rot); p.sr_ = Math.sin(p.rot);
+    p.hx_ = p.x - p.nx * o; p.hy_ = p.y - p.ny * o; p.hr_ = 2.5 * k;
+  }
+  for (let i = 0; i < groups.length; i++) {
+    const G = groups[i];
+    if (!G) {   // banen (senator, ridder) en helmkammen: per persoon, de breedte hangt van zijn maat af
+      g.lineCap = 'round';
+      for (const p of AR.lined) {
+        if (p.lf !== frame) continue;
+        const k = p.k_, ey = p.ey_, cr = p.cr_, sr = p.sr_;
+        if (p.stripe) {
+          g.strokeStyle = p.stripeCol; g.lineWidth = p.stripe === 'wide' ? 1.3 * k : .6 * k; g.beginPath();
+          for (let j = 0; j < (p.stripe === 'wide' ? 1 : 2); j++) { const o = p.stripe === 'wide' ? 0 : j ? 1.4 * k : -1.4 * k;
+            g.moveTo(p.x + cr * o - p.nx * ey * .9, p.y + sr * o - p.ny * ey * .9); g.lineTo(p.x + cr * o + p.nx * ey * .9, p.y + sr * o + p.ny * ey * .9); }
+          g.stroke();
+        }
+        if (p.hat === 'helmet') { g.strokeStyle = p.crest; g.lineWidth = 1.2 * k; g.beginPath(); g.moveTo(p.hx_ - p.nx * p.hr_, p.hy_ - p.ny * p.hr_); g.lineTo(p.hx_ + p.nx * p.hr_, p.hy_ + p.ny * p.hr_); g.stroke(); }
+      }
+      g.lineCap = 'butt'; continue;
+    }
+    for (const { c, ppl } of G.list) {
+      let any = false;
+      for (const p of ppl) { if (p.lf !== frame) continue; if (!any) { g.beginPath(); any = true; } liveShape(g, G.part, p); }
+      if (any) { g.fillStyle = c; g.fill(); }
+    }
+  }
+}
 // Vaste toevalsgenerator (mulberry32): zelfde getal in, zelfde publiek uit.
 function seeded(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 // Vlaggen van de vaste figuren en de verkoper op het looppad (elk frame).
@@ -477,7 +558,9 @@ function drawCrowdExtras(g, now) {
   g.fillStyle = v.tunic; g.beginPath(); g.ellipse(x, y, 4, 2.6, Math.atan2(ty, tx), 0, TAU); g.fill();
   g.fillStyle = v.skin; g.beginPath(); g.arc(x + tx * .6, y + ty * .6, 2.4, 0, TAU); g.fill();
   g.fillStyle = v.tray; g.fillRect(x - ux * 6 - 3 + tx * step, y - uy * 6 - 3 + ty * step, 6, 6);   // plank met broden, richting de rijen
-  g.fillStyle = mix(v.tray, '#000000', .25); for (const [a, b] of [[-1.5, -1.5], [1.5, -1.5], [0, 1.5]]) { g.beginPath(); g.arc(x - ux * 6 + a + tx * step, y - uy * 6 + b + ty * step, 1.1, 0, TAU); g.fill(); }
+  g.fillStyle = v.trayDark || (v.trayDark = mix(v.tray, '#000000', .25)); g.beginPath();
+  for (let i = 0; i < 3; i++) { const a = i === 2 ? 0 : i ? 1.5 : -1.5, b = i === 2 ? 1.5 : -1.5, cx = x - ux * 6 + a + tx * step, cy = y - uy * 6 + b + ty * step; g.moveTo(cx + 1.1, cy); g.arc(cx, cy, 1.1, 0, TAU); }
+  g.fill();
 }
 
 /* ---------- levend deel ---------- */
@@ -506,9 +589,9 @@ function drawArenaLive(g, now, empty = false) {
     const pj = (now - AR.jeer) / 2400;
     if (pj >= 1 || pj < 0) AR.jeer = -1; else jeer = Math.min(1, pj * 6, (1 - pj) * 3);
   }
-  const live = [];
-  const pops = (AR.pops || []).filter(q => now - q.t0 < POP.rise + POP.hold + POP.fall + POP.R * POP.delay * 2);
-  AR.pops = pops;
+  const live = AR.live || (AR.live = []); live.length = 0;
+  const pops = AR.pops || (AR.pops = []), popLife = POP.rise + POP.hold + POP.fall + POP.R * POP.delay * 2;
+  while (pops.length && now - pops[0].t0 >= popLife) pops.shift();   // de oudste eerst: wat te oud is, valt vooraan af
   for (const p of AR.people) {
     if (p.T > velEdgeAt(p.th)) continue;   // onder het velarium: niet te zien
     let s = 0;
@@ -524,7 +607,7 @@ function drawArenaLive(g, now, empty = false) {
     if (jeer && (p.ph * 997) % 1 < .5) s = Math.max(s, jeer * (.3 + .45 * (Math.sin(now * .02 + p.ph * 7) * .5 + .5)));
     if (p.restless || s > .04) { p.s = s; live.push(p); }
   }
-  paintPeople(g, live);
+  paintLive(g, live);
   for (const p of live) if (!p.restless) p.b = 0;
   drawCrowdExtras(g, now);
 

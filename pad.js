@@ -156,6 +156,12 @@ const PAD = (() => {
     if (st.active) { const set = SETS[st.type || 'xbox']; return (PADMAP[action] || []).map(k => img(ROOT + set.dir + '/Vector/' + set[k] + '.svg', k)).join(''); }
     return (KBMAP[action] || []).map(n => img(KB + n + '.svg', n)).join('');
   }
+  // Bestandsnaam van het (eerste) icoon, om op het canvas te tekenen.
+  function iconSrc(action) {
+    const enc = s => encodeURI(s).replace(/&/g, '%26');
+    if (st.active) { const set = SETS[st.type || 'xbox'], k = (PADMAP[action] || [])[0]; return k ? enc(ROOT + set.dir + '/Vector/' + set[k] + '.svg') : null; }
+    const n = (KBMAP[action] || [])[0]; return n ? enc(KB + n + '.svg') : null;
+  }
   const _poll = poll;
   function pollTyped() {   // ook de soort controller bijhouden (voor de iconen)
     _poll();
@@ -163,5 +169,5 @@ const PAD = (() => {
     const gp = [...navigator.getGamepads()].find(g => g && g.connected), t = gp ? typeOf(gp.id) : st.type;
     if (t !== st.type) renderHelp(t);
   }
-  return Object.assign(st, { poll: pollTyped, rumble, typeOf, icon });
+  return Object.assign(st, { poll: pollTyped, rumble, typeOf, icon, iconSrc });
 })();
